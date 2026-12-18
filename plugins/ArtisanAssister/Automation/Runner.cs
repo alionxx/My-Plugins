@@ -1,0 +1,302 @@
+using ArtisanAssister.Data;
+using Dalamud.Plugin.Services;
+namespace ArtisanAssister.Automation;
+
+public enum Phase { Idle, Bell, LeaveCraft, Craft, Finished }
+public enum StepState { Pending, Crafting, Done, Failed }
+public enum LogKind { Info, Good, Warn, Error }
+public record LogLine(DateTime Time, string Text, LogKind Kind);
+
+/// <summary>
+/// Executa o plano etapa por etapa:
+///   sino: guarda os produtos (e sobras) da etapa anterior e retira os materiais desta;
+///   craft: manda cada receita ao Artisan na ordem e confere o que saiu;
+///   no fim, uma última ida ao sino guarda tudo.
+/// Pausa só em pontos seguros (entre retainers ou entre receitas) e continua de onde parou.
+/// </summary>
+public sealed unsafe partial class Runner : IDisposable
+{
+    readonly Configuration cfg; readonly GameData data; readonly StockTracker stock;
+
+    public Runner(Configuration c, GameData d, StockTracker s)
+    {
+        cfg = c; data = d; stock = s;
+        Plugin.Fw.Update += OnUpdate;
+    }
+
+    public void Dispose()
+    {
+        Plugin.Fw.Update -= OnUpdate;
+        if (Phase is Phase.Craft && ArtisanIpc.IsBusy()) ArtisanIpc.Stop();
+    }
+
+    // ---------- estado público (lido pela janela) ----------
+    public BatchPlan? Plan { get; private set; }
+    public Phase Phase { get; private set; } = Phase.Idle;
+    public bool Running => Phase is not (Phase.Idle or Phase.Finished);
+    public bool Paused { get; private set; }
+    public bool PauseRequested { get; private set; }
+    public bool DryRun { get; set; }
+    public int BatchIndex { get; private set; }
+    public int StepIndex { get; private set; }
+    public bool FinalSession { get; private set; }
+    public string CurrentLabel { get; private set; } = "";
+    public readonly List<LogLine> Log = new();
+    public readonly Dictionary<(int Batch, int Step), int> CraftsDone = new();
+    public readonly Dictionary<(int Batch, int Step), StepState> Steps = new();
+    public readonly HashSet<int> DoneBatches = new();
+    public int Withdrawals { get; private set; }
+    public int DepositsMade { get; private set; }
+    public DateTime StartedAt { get; private set; }
+    TimeSpan elapsedBefore; DateTime? pausedAt;
+
+    public TimeSpan Elapsed => !Running ? elapsedBefore : elapsedBefore + ((pausedAt ?? DateTime.UtcNow) - StartedAt);
+
+    public int TotalCrafts => Plan?.Batches.Sum(b => b.TotalCrafts) ?? 0;
+    public int CraftsFinished => CraftsDone.Values.Sum();
+
+    public TimeSpan Remaining()
+    {
+        var done = CraftsFinished;
+        if (done == 0 || Plan == null) return TimeSpan.Zero;
+        var per = Elapsed.TotalSeconds / done;
+        return TimeSpan.FromSeconds(per * Math.Max(0, TotalCrafts - done));
+    }
+
+    DateTime wait;
+    DateTime Ms(double seconds)
+    {
+        var extra = cfg.UseDelays ? Random.Shared.Next(cfg.DelayMin, Math.Max(cfg.DelayMin, cfg.DelayMax) + 1) / 1000.0 : 0;
+        return DateTime.UtcNow.AddSeconds(seconds + extra);
+    }
+
+    public void Note(string text, LogKind kind = LogKind.Info)
+    {
+        Log.Add(new LogLine(DateTime.Now, text, kind));
+        if (Log.Count > 300) Log.RemoveRange(0, Log.Count - 300);
+        var msg = "[Artisan Assister] " + (DryRun ? "[SIMULAÇÃO] " : "") + text;
+        if (kind == LogKind.Error) Plugin.Chat.PrintError(msg); else if (kind != LogKind.Info) Plugin.Chat.Print(msg);
+        Plugin.Log.Info(text);
+    }
+
+    // ---------- controle ----------
+    public void SetPlan(BatchPlan? plan)
+    {
+        if (Running) return;
+        Plan = plan;
+        CraftsDone.Clear(); Steps.Clear(); DoneBatches.Clear();
+        Withdrawals = 0; DepositsMade = 0; elapsedBefore = TimeSpan.Zero;
+        Phase = Phase.Idle; CurrentLabel = "";
+    }
+
+    public void Start(int fromBatch = 0)
+    {
+        if (Plan == null || Plan.Batches.Count == 0 || Running) return;
+        BatchIndex = Math.Clamp(fromBatch, 0, Plan.Batches.Count - 1);
+        for (int i = 0; i < BatchIndex; i++) DoneBatches.Add(i);
+        StepIndex = 0; FinalSession = false;
+        Paused = false; PauseRequested = false; pausedAt = null;
+        StartedAt = DateTime.UtcNow;
+        Note($"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}.", LogKind.Good);
+        LeaveCraftThenBell(false);
+    }
+
+    public void Pause()
+    {
+        if (!Running || Paused) return;
+        PauseRequested = true;
+        CurrentLabel = "Pausando no próximo ponto seguro...";
+    }
+
+    public void Resume()
+    {
+        if (PauseRequested && !Paused) { PauseRequested = false; return; }
+        if (!Paused) return;
+        Paused = false; PauseRequested = false;
+        if (pausedAt is { } p) { StartedAt += DateTime.UtcNow - p; pausedAt = null; }
+        Note("Continuando.");
+        // o sino é refeito do zero (confere de novo o que falta); o craft continua na receita em que parou
+        if (Phase is Phase.Bell or Phase.LeaveCraft) LeaveCraftThenBell(FinalSession);
+        else if (Phase == Phase.Craft) cs = CSub.Start;
+        wait = DateTime.UtcNow;
+    }
+
+    public void Stop()
+    {
+        if (!Running) return;
+        if (Phase == Phase.Craft && ArtisanIpc.IsBusy()) ArtisanIpc.Stop();
+        elapsedBefore = Elapsed;
+        Phase = Phase.Idle; Paused = false; PauseRequested = false; pausedAt = null;
+        CurrentLabel = "";
+        Note("Parado.", LogKind.Warn);
+    }
+
+    void PauseNow(string why, LogKind kind = LogKind.Warn)
+    {
+        Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
+        CurrentLabel = "Pausado: " + why;
+        Note(why + " Resolva e clique em Continuar.", kind);
+    }
+
+    // ponto seguro: aplica a pausa pedida
+    bool SafePoint()
+    {
+        if (!PauseRequested) return false;
+        Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
+        CurrentLabel = "Pausado";
+        Note("Pausado. Clique em Continuar para seguir de onde parou.", LogKind.Warn);
+        return true;
+    }
+
+    void OnUpdate(IFramework _)
+    {
+        if (!Running || Paused) return;
+        var now = DateTime.UtcNow;
+        if (now < wait) return;
+        try
+        {
+            switch (Phase)
+            {
+                case Phase.Bell: BellTick(now); break;
+                case Phase.LeaveCraft: LeaveCraftTick(now); break;
+                case Phase.Craft: CraftTick(now); break;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.Error(e, "ArtisanAssister: erro na execução");
+            PauseNow("Erro inesperado: " + e.Message, LogKind.Error);
+        }
+    }
+
+    Batch CurrentBatch => Plan!.Batches[BatchIndex];
+
+    // ---------- sair da postura de craft antes de ir ao sino ----------
+    DateTime leaveT0; int leaveTries;
+
+    void LeaveCraftThenBell(bool final)
+    {
+        FinalSession = final;
+        Phase = Phase.LeaveCraft; leaveT0 = DateTime.UtcNow; leaveTries = 0;
+        CurrentLabel = "Fechando o caderno de receitas";
+        wait = Ms(0.8);
+    }
+
+    void LeaveCraftTick(DateTime now)
+    {
+        if (DryRun || (!Game.InCraftingStance && Game.ReadyAddon("RecipeNote") == null)) { BeginBell(FinalSession); return; }
+        if (ArtisanIpc.IsBusy()) { wait = now.AddSeconds(1); return; }
+        if (now - leaveT0 > TimeSpan.FromSeconds(4) * (leaveTries + 1))
+        {
+            if (++leaveTries > 4) { PauseNow("Não consegui sair do craft (feche o caderno de receitas)."); return; }
+        }
+        Game.CloseCraftingLog();
+        wait = now.AddSeconds(1);
+    }
+
+    // ---------- craft ----------
+    enum CSub { Start, WaitStart, WaitDone, Check }
+    CSub cs; int stepBefore, stepAsked, stepTries; DateTime cT0, idleSince;
+
+    void BeginCraft()
+    {
+        Phase = Phase.Craft; StepIndex = 0; cs = CSub.Start; stepTries = 0;
+        Note($"Etapa {BatchIndex + 1}: materiais prontos, craftando {CurrentBatch.Crafts.Count} receita(s).");
+        wait = Ms(1);
+    }
+
+    void CraftTick(DateTime now)
+    {
+        var batch = CurrentBatch;
+        if (StepIndex >= batch.Crafts.Count) { FinishBatch(); return; }
+        var step = batch.Crafts[StepIndex];
+        var key = (BatchIndex, StepIndex);
+        var name = data.Name(step.ItemId);
+
+        switch (cs)
+        {
+            case CSub.Start:
+            {
+                if (SafePoint()) return;
+                var left = step.Crafts - CraftsDone.GetValueOrDefault(key);
+                if (left <= 0) { Steps[key] = StepState.Done; NextStep(); return; }
+                if (!DryRun && !ArtisanIpc.Available) { PauseNow("O Artisan não está carregado."); return; }
+                if (!DryRun && ArtisanIpc.IsBusy()) { CurrentLabel = "Esperando o Artisan ficar livre"; wait = now.AddSeconds(1); return; }
+
+                Steps[key] = StepState.Crafting;
+                CurrentLabel = $"Craftando {name}: {left}x ({StepIndex + 1}/{batch.Crafts.Count})";
+                if (DryRun)
+                {
+                    Note($"mandaria ao Artisan: {left}x {name} (receita {step.RecipeId}).");
+                    CraftsDone[key] = step.Crafts; Steps[key] = StepState.Done;
+                    NextStep(); wait = now.AddSeconds(0.4); return;
+                }
+                stepBefore = StockTracker.InInventory(step.ItemId);
+                stepAsked = left;
+                if (!ArtisanIpc.Craft(step.RecipeId, left)) { PauseNow($"O Artisan recusou a receita de {name}."); return; }
+                Note($"Artisan: {left}x {name}.");
+                cT0 = now; cs = CSub.WaitStart; wait = now.AddSeconds(1.5); return;
+            }
+
+            case CSub.WaitStart:
+                if (ArtisanIpc.IsBusy()) { cs = CSub.WaitDone; idleSince = DateTime.MinValue; wait = now.AddSeconds(1); return; }
+                // terminou rápido demais (ou nem começou): confere o inventário
+                if (now - cT0 > TimeSpan.FromSeconds(12)) { cs = CSub.Check; return; }
+                wait = now.AddSeconds(0.5); return;
+
+            case CSub.WaitDone:
+            {
+                var made = Math.Max(0, StockTracker.InInventory(step.ItemId) - stepBefore) / Math.Max(1, step.Yield);
+                CurrentLabel = $"Craftando {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})";
+                if (ArtisanIpc.IsBusy()) { idleSince = DateTime.MinValue; wait = now.AddSeconds(1); return; }
+                // livre por 2 s seguidos = terminou
+                if (idleSince == DateTime.MinValue) { idleSince = now; wait = now.AddSeconds(0.5); return; }
+                if (now - idleSince < TimeSpan.FromSeconds(2)) { wait = now.AddSeconds(0.5); return; }
+                cs = CSub.Check; return;
+            }
+
+            case CSub.Check:
+            {
+                var made = Math.Max(0, StockTracker.InInventory(step.ItemId) - stepBefore) / Math.Max(1, step.Yield);
+                made = Math.Min(made, stepAsked);
+                CraftsDone[key] = CraftsDone.GetValueOrDefault(key) + made;
+                var left = step.Crafts - CraftsDone[key];
+                if (left <= 0)
+                {
+                    Steps[key] = StepState.Done; stepTries = 0;
+                    NextStep(); wait = Ms(1); return;
+                }
+                if (stepTries++ < cfg.MaxCraftRetries)
+                {
+                    Note($"{name}: saíram {made} de {stepAsked}. Tentando de novo os {left} que faltam.", LogKind.Warn);
+                    cs = CSub.Start; wait = Ms(2); return;
+                }
+                Steps[key] = StepState.Failed; stepTries = 0;
+                cs = CSub.Start;
+                PauseNow($"{name}: faltaram {left} craft(s). Confira materiais, nível do job e o Artisan.", LogKind.Error);
+                return;
+            }
+        }
+    }
+
+    void NextStep() { StepIndex++; cs = CSub.Start; stepTries = 0; }
+
+    void FinishBatch()
+    {
+        DoneBatches.Add(BatchIndex);
+        Note($"Etapa {BatchIndex + 1} de {Plan!.Batches.Count} concluída.", LogKind.Good);
+        if (BatchIndex + 1 < Plan.Batches.Count)
+        {
+            BatchIndex++;
+            LeaveCraftThenBell(false);
+        }
+        else LeaveCraftThenBell(true);
+    }
+
+    void Finish()
+    {
+        elapsedBefore = Elapsed;
+        Phase = Phase.Finished; CurrentLabel = "";
+        Note($"Tudo pronto: {Plan!.Batches.Count} etapa(s), {CraftsFinished} craft(s) em {(int)Elapsed.TotalMinutes} min.", LogKind.Good);
+    }
+}
