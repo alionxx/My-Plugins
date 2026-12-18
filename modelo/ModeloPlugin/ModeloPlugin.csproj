@@ -1,0 +1,10 @@
+<Project Sdk="Dalamud.NET.Sdk">
+  <PropertyGroup>
+    <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
+    <Version>0.1.0.0</Version>
+    <Name>Modelo Plugin</Name>
+    <Punchline>Uma frase curta sobre o plugin.</Punchline>
+    <Description>Uma descrição do que o plugin faz.</Description>
+    <Tags>utility</Tags>
+  </PropertyGroup>
+</Project>

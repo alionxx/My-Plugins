@@ -1,0 +1,7 @@
+<Project>
+  <!-- Valores comuns a todos os plugins deste repositório. -->
+  <PropertyGroup>
+    <Author>alionxx</Author>
+    <RepoUrl>https://github.com/alionxx/My-Plugins</RepoUrl>
+  </PropertyGroup>
+</Project>
