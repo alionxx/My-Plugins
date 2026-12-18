@@ -1,5 +1,5 @@
-using CraftPlanner.Data;
-using CraftPlanner.Windows;
+﻿using CraftPlanner.Data;
+using CraftPlanner.UI;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -18,12 +18,14 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static INotificationManager Notifications { get; private set; } = null!;
 
     private static readonly string[] Commands = { "/craftplanner", "/cplan" };
 
     public Configuration Configuration { get; }
     public GameData GameData { get; }
     public InventoryTracker Inventory { get; }
+    public Fonts Fonts { get; }
 
     public readonly WindowSystem WindowSystem = new("CraftPlanner");
     public MainWindow MainWindow { get; }
@@ -37,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
 
         GameData = new GameData();
         Inventory = new InventoryTracker(Configuration);
+        Fonts = new Fonts();
 
         MainWindow = new MainWindow(this);
         AddItemWindow = new AddItemWindow(this);
@@ -69,6 +72,7 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow.Dispose();
         AddItemWindow.Dispose();
         Inventory.Dispose();
+        Fonts.Dispose();
     }
 
     private void OnCommand(string command, string args) => ToggleMain();

@@ -4,20 +4,26 @@ using Lumina.Excel.Sheets;
 namespace CraftPlanner.Data;
 
 /// <summary>Um item que pode ser adicionado a uma lista (tem receita ou projeto de workshop).</summary>
-public readonly record struct SearchEntry(uint ItemId, string Name, EntryKind Kind, string Job, ushort Icon);
+public readonly record struct SearchEntry(
+    uint ItemId, string Name, EntryKind Kind, string Job, ushort Icon, int Level, byte Stars, byte Rarity, int JobMask);
+
+/// <summary>Categoria do item (ItemUICategory), usada para agrupar materiais.</summary>
+public readonly record struct ItemCategory(uint Id, string Name, int Icon, int Order);
 
 /// <summary>
 /// Índices em cima das planilhas do jogo: receitas por item, projetos de workshop da FC por item e nomes/ícones.
 /// </summary>
 public sealed class GameData
 {
-    private static readonly string[] JobAbbr = { "CRP", "BSM", "ARM", "GSM", "LTW", "WVR", "ALC", "CUL" };
+    public static readonly string[] JobAbbr = { "CRP", "BSM", "ARM", "GSM", "LTW", "WVR", "ALC", "CUL" };
 
     private readonly ExcelSheet<Item> items;
     private readonly Dictionary<uint, Recipe> recipeByItem = new();
-    private readonly Dictionary<uint, List<string>> jobsByItem = new();
+    private readonly Dictionary<uint, List<int>> jobIdsByItem = new();
     private readonly Dictionary<uint, CompanyCraftSequence> workshopByItem = new();
     private readonly Dictionary<uint, List<(uint ItemId, int Amount)>> workshopIngredientCache = new();
+    private readonly Dictionary<uint, string> nameCache = new();
+    private readonly Dictionary<uint, ItemCategory> categoryCache = new();
 
     public IReadOnlyList<SearchEntry> Searchable { get; }
 
@@ -33,9 +39,11 @@ public sealed class GameData
 
             recipeByItem.TryAdd(result, recipe);
 
-            var job = recipe.CraftType.RowId < JobAbbr.Length ? JobAbbr[recipe.CraftType.RowId] : "?";
-            if (!jobsByItem.TryGetValue(result, out var jobs))
-                jobsByItem[result] = jobs = new List<string>();
+            var job = (int)recipe.CraftType.RowId;
+            if (job >= JobAbbr.Length)
+                continue;
+            if (!jobIdsByItem.TryGetValue(result, out var jobs))
+                jobIdsByItem[result] = jobs = new List<int>();
             if (!jobs.Contains(job))
                 jobs.Add(job);
         }
@@ -49,9 +57,15 @@ public sealed class GameData
 
         var search = new List<SearchEntry>();
         foreach (var id in recipeByItem.Keys)
-            search.Add(new SearchEntry(id, ItemName(id), EntryKind.Recipe, JobsFor(id), ItemIcon(id)));
+        {
+            var mask = 0;
+            foreach (var j in JobIds(id))
+                mask |= 1 << j;
+            search.Add(new SearchEntry(id, ItemName(id), EntryKind.Recipe, JobsFor(id), ItemIcon(id),
+                RecipeLevel(id), RecipeStars(id), ItemRarity(id), mask));
+        }
         foreach (var id in workshopByItem.Keys)
-            search.Add(new SearchEntry(id, ItemName(id), EntryKind.Workshop, "Workshop", ItemIcon(id)));
+            search.Add(new SearchEntry(id, ItemName(id), EntryKind.Workshop, "Workshop", ItemIcon(id), 0, 0, ItemRarity(id), 0));
         search.RemoveAll(e => string.IsNullOrWhiteSpace(e.Name));
         search.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         Searchable = search;
@@ -61,9 +75,44 @@ public sealed class GameData
 
     public Item? GetItem(uint id) => items.GetRowOrDefault(id);
 
-    public string ItemName(uint id) => GetItem(id)?.Name.ExtractText() ?? $"Item #{id}";
+    public string ItemName(uint id)
+    {
+        if (nameCache.TryGetValue(id, out var name))
+            return name;
+        name = GetItem(id)?.Name.ExtractText() ?? $"Item #{id}";
+        nameCache[id] = name;
+        return name;
+    }
 
     public ushort ItemIcon(uint id) => GetItem(id)?.Icon ?? 0;
+
+    public byte ItemRarity(uint id) => GetItem(id)?.Rarity ?? 1;
+
+    public ItemCategory Category(uint id)
+    {
+        if (categoryCache.TryGetValue(id, out var cat))
+            return cat;
+
+        cat = new ItemCategory(0, "Outros", 0, int.MaxValue);
+        if (GetItem(id)?.ItemUICategory.ValueNullable is { } uic && uic.RowId != 0)
+            cat = new ItemCategory(uic.RowId, uic.Name.ExtractText(), uic.Icon, uic.OrderMajor * 256 + uic.OrderMinor);
+        categoryCache[id] = cat;
+        return cat;
+    }
+
+    /// <summary>Índices de CraftType (0 = CRP ... 7 = CUL) que têm receita para o item.</summary>
+    public IReadOnlyList<int> JobIds(uint id) => jobIdsByItem.TryGetValue(id, out var j) ? j : Array.Empty<int>();
+
+    /// <summary>Ícone do job (CRP = 62008 ... CUL = 62015).</summary>
+    public static uint JobIcon(int craftTypeIndex) => (uint)(62008 + craftTypeIndex);
+
+    public uint RecipeId(uint id) => recipeByItem.TryGetValue(id, out var r) ? r.RowId : 0;
+
+    public int RecipeLevel(uint id) =>
+        recipeByItem.TryGetValue(id, out var r) && r.RecipeLevelTable.ValueNullable is { } lvl ? lvl.ClassJobLevel : 0;
+
+    public byte RecipeStars(uint id) =>
+        recipeByItem.TryGetValue(id, out var r) && r.RecipeLevelTable.ValueNullable is { } lvl ? lvl.Stars : (byte)0;
 
     public bool IsCrystal(uint id) => id is >= 2 and <= 19;
 
@@ -72,7 +121,7 @@ public sealed class GameData
     public bool HasWorkshop(uint id) => workshopByItem.ContainsKey(id);
 
     public string JobsFor(uint id) =>
-        jobsByItem.TryGetValue(id, out var j) ? string.Join("/", j) : HasWorkshop(id) ? "Workshop" : "";
+        jobIdsByItem.TryGetValue(id, out var j) ? string.Join("/", j.Select(x => JobAbbr[x])) : HasWorkshop(id) ? "Workshop" : "";
 
     /// <summary>Pode ser produzido (receita normal ou projeto do workshop)?</summary>
     public bool IsProducible(uint id) => !IsCrystal(id) && (HasRecipe(id) || HasWorkshop(id));

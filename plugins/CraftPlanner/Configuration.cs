@@ -23,6 +23,8 @@ public class Configuration : IPluginConfiguration
 
     public bool HideCompleted { get; set; } = false;
 
+    public bool GroupByCategory { get; set; } = true;
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }
 

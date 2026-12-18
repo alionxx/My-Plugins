@@ -279,6 +279,32 @@ public sealed unsafe class InventoryTracker : IDisposable
         return list;
     }
 
+    /// <summary>Tipo de cada fonte pelo rótulo (para escolher o ícone na UI).</summary>
+    public Dictionary<string, SourceKind> SourceKinds()
+    {
+        var map = new Dictionary<string, SourceKind>();
+        foreach (var c in Characters.Values)
+            foreach (var s in c.Sources.Values)
+                map[s.Label] = s.Kind;
+        return map;
+    }
+
+    /// <summary>Quantidade de fontes ativas e de retainers em cache, para o rodapé.</summary>
+    public (int Sources, int Retainers) ActiveCounts()
+    {
+        var sources = 0;
+        var retainers = 0;
+        foreach (var (_, s) in ActiveSources())
+        {
+            sources++;
+            if (s.Kind == SourceKind.Retainer)
+                retainers++;
+        }
+        return (sources, retainers);
+    }
+
+    public bool IsLive => Plugin.ClientState.IsLoggedIn && CurrentContentId != 0;
+
     public void RemoveSource(ulong contentId, string key)
     {
         if (Characters.TryGetValue(contentId, out var c) && c.Sources.Remove(key))
