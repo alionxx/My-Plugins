@@ -71,6 +71,9 @@ public sealed unsafe partial class Runner : IDisposable
         return DateTime.UtcNow.AddSeconds(seconds + extra);
     }
 
+    // espera curta e fixa: usada dentro do retainer, onde cada passo espera o jogo responder (como o Artisan)
+    static DateTime Fast(double seconds) => DateTime.UtcNow.AddSeconds(seconds);
+
     public void Note(string text, LogKind kind = LogKind.Info)
     {
         Log.Add(new LogLine(DateTime.Now, text, kind));
