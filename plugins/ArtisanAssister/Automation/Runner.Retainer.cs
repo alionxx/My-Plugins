@@ -16,7 +16,7 @@ public sealed unsafe partial class Runner
     readonly Dictionary<uint, long> keep = new();       // quanto manter no inventário (materiais da etapa)
     readonly Dictionary<uint, long> need = new();       // quanto precisa ter no inventário
     readonly HashSet<uint> fullHere = new(), skipHere = new();
-    uint movingId; int invBefore; long expected; int wStackQty; bool wByQuantity; int ctxTries;
+    uint movingId; int invBefore; long expected; int wStackQty; bool wByQuantity; int ctxTries; DateTime numSeen = DateTime.MinValue, numFired = DateTime.MinValue; int numTries;
 
     // ---------- o que fazer nesta ida ----------
     void BeginBell(bool final = false)
@@ -197,11 +197,31 @@ public sealed unsafe partial class Runner
                 var num = Game.ReadyAddon("InputNumeric");
                 if (num != null)
                 {
-                    Game.Fire(num, true, (int)expected);
-                    rT0 = now; rs = RSub.WaitWithdraw; wait = now.AddSeconds(0.1); break;
+                    // a janela acabou de abrir: espera ela aceitar o valor (disparar cedo demais é ignorado pelo jogo)
+                    if (numSeen == DateTime.MinValue) { numSeen = now; wait = now.AddSeconds(0.25); break; }
+                    // depois de mandar o valor, a janela deveria fechar: se continuar aberta, manda de novo
+                    if (numFired != DateTime.MinValue && now - numFired < TimeSpan.FromSeconds(0.6)) { wait = now.AddSeconds(0.05); break; }
+                    var value = expected;
+                    // cristais: o jogo não deixa passar de 9.999 no inventário (o máximo da janela é menor que a pilha)
+                    if (GameData.IsCrystal(movingId)) value = Math.Min(value, cfg.CrystalCap - StockTracker.InInventory(movingId));
+                    if (value <= 0 || numTries >= 3)
+                    {
+                        num->Close(true);
+                        if (value > 0) Note($"A janela de quantidade de {data.Name(movingId)} não aceitou o valor.", LogKind.Warn);
+                        skipHere.Add(movingId); numSeen = numFired = DateTime.MinValue; numTries = 0;
+                        rs = RSub.Withdraw; wait = now.AddSeconds(0.3); break;
+                    }
+                    expected = value;
+                    Game.Fire(num, true, (int)value);
+                    numTries++; numFired = now; wait = now.AddSeconds(0.1); break;
                 }
-                if (StockTracker.InInventory(movingId) > invBefore) { rs = RSub.WaitWithdraw; break; }
-                if (now - rT0 > TimeSpan.FromSeconds(4)) { skipHere.Add(movingId); rs = RSub.Withdraw; break; }
+                if (numFired != DateTime.MinValue || StockTracker.InInventory(movingId) > invBefore)
+                {
+                    // a janela fechou: confere a chegada no inventário
+                    numSeen = numFired = DateTime.MinValue; numTries = 0;
+                    rT0 = now; rs = RSub.WaitWithdraw; break;
+                }
+                if (now - rT0 > TimeSpan.FromSeconds(4)) { numSeen = DateTime.MinValue; skipHere.Add(movingId); rs = RSub.Withdraw; break; }
                 wait = now.AddSeconds(0.05); break;
             }
 
@@ -445,6 +465,7 @@ public sealed unsafe partial class Runner
             return;
         }
         Game.Fire(menu, true, 0, idx, 0, 0, 0);
+        numSeen = numFired = DateTime.MinValue; numTries = 0;
         rT0 = now; rs = wByQuantity ? RSub.WaitNumeric : RSub.WaitWithdraw; wait = now.AddSeconds(0.1);
     }
 
