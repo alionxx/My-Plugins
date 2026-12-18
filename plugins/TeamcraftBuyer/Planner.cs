@@ -50,24 +50,6 @@ public static class Planner
 
     sealed class Sol { public long Cost; public long Extra; public List<Listing> Picks = new(); public bool Ok; }
 
-    // Ofertas vistas AO VIVO no Market Board (mundo, item) substituem as do Universalis para aquele mundo:
-    // o que o jogo mostrou é mais confiável que o dado colaborativo (que pode estar velho).
-    public static Dictionary<uint, List<Listing>> ApplyLive(Dictionary<uint, List<Listing>> offers,
-        IReadOnlyDictionary<(string World, uint Item), List<Listing>>? live)
-    {
-        if (live == null || live.Count == 0) return offers;
-        var result = new Dictionary<uint, List<Listing>>();
-        foreach (var (id, list) in offers)
-        {
-            var seen = live.Where(kv => kv.Key.Item == id).ToList();
-            if (seen.Count == 0) { result[id] = list; continue; }
-            var worlds = seen.Select(kv => kv.Key.World).ToHashSet();
-            result[id] = list.Where(l => !worlds.Contains(l.World))
-                .Concat(seen.SelectMany(kv => kv.Value)).OrderBy(l => l.Price).ToList();
-        }
-        return result;
-    }
-
     // Antes de comecar a rota de cristais: simula o inventário parada a parada e marca onde ele enche
     // (nesses pontos o plugin volta ao sino do mundo de origem e deposita nos retainers).
     public static List<DepositPoint> PlanDeposits(List<RouteStop> stops, Func<uint, int> inventoryNow, int cap)

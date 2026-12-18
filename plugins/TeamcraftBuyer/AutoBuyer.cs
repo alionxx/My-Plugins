@@ -80,9 +80,6 @@ public unsafe partial class AutoBuyer : IDisposable
         intended != null && State != Step.Idle && goals.Count > gi && w < route.Count
             ? (goals[gi].Item.Id, route[w].World, intended.Qty, intended.Price) : null;
 
-    // ofertas vistas ao vivo no Market Board quando um item foi pulado: substituem o Universalis na re-checagem
-    readonly Dictionary<(string World, uint Item), List<Listing>> liveSeen = new();
-
     // ---- tempo estimado ----
     public DateTime? StartedAt; public int ClicksTotal, ClicksDone;
     double avgCycle, avgSetup, avgMoveSame, avgMoveDc; int nCycle, nSetup, nMoveSame, nMoveDc;
@@ -263,7 +260,7 @@ public unsafe partial class AutoBuyer : IDisposable
         route = plan.Stops; replans = 0; replanTask = null; Summary = ""; closeTries = 0;
         yesAddon = null; yesAt = default; knownWorld = ""; Paused = PauseRequested = false; pausedTotal = TimeSpan.Zero;
         resuming = false; Deposits = 0; PlannedDeposits = plan.Deposits.Count;
-        Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear(); liveSeen.Clear();
+        Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear();
         foreach (var n in needs.GroupBy(x => x.Id))
             Progress[n.Key] = new Prog
             {
@@ -395,11 +392,6 @@ public unsafe partial class AutoBuyer : IDisposable
     void SkipCurrent(string why)
     {
         Plugin.Chat.PrintError($"[TCBuy] {Cur.Item.Name} em {route[w].World}: {why}. Pulando (re-checo no fim da rota).");
-        // guarda o que o Market Board mostrou AGORA: a re-checagem usa isto em vez do Universalis para este mundo
-        var seen = resultItemId == Cur.Item.Id
-            ? listings.Select(l => new Listing(route[w].World, route[w].Dc, l.Price, l.Qty)).ToList()
-            : new List<Listing>();
-        liveSeen[(route[w].World, Cur.Item.Id)] = seen;
         FinishGoal(ItemStatus.Skipped);
     }
 
@@ -686,10 +678,9 @@ public unsafe partial class AutoBuyer : IDisposable
             var extraLeft = left.ToDictionary(p => p.Id, p => Math.Max(0, MaxOverspend - p.Extra));
             var curWorld = knownWorld != "" ? knownWorld : (CurrentWorld() ?? HomeWorld);
             var scope = Scope; var hdc = HomeDc; var cross = Cross; var wp = WorldPenalty; var dp = DcPenalty;
-            var live = new Dictionary<(string World, uint Item), List<Listing>>(liveSeen);
             CurrentLabel = "Re-checando o que faltou no Universalis";
             Plugin.Chat.Print($"[TCBuy] Re-checando no Universalis ({replans}/{MaxReplans}): {string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))}");
-            replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft, live));
+            replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft));
             wait = now.AddSeconds(1); return;
         }
         if (!replanTask.IsCompleted) { wait = now.AddSeconds(1); return; }

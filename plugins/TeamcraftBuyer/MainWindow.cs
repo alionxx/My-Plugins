@@ -915,7 +915,7 @@ public class MainWindow : Window
 
         Card("##recheck", () =>
         {
-            CardTitle("Itens pulados", "No fim da rota, o que faltou é re-checado no Universalis com dados novos. O que o Market Board mostrou ao vivo substitui o Universalis naquele mundo.");
+            CardTitle("Itens pulados", "No fim da compra, todos os itens que faltaram (inclusive os pulados) são re-checados de uma vez no Universalis, com dados novos, pelo mais barato entre os mundos.");
             var rp = buyer.MaxReplans;
             ImGui.SetNextItemWidth(240 * S);
             if (ImGui.SliderInt("Re-checagens no fim da rota", ref rp, 0, 6)) buyer.MaxReplans = rp;
