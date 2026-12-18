@@ -38,7 +38,7 @@ public sealed class MainWindow : Window, IDisposable
         this.plugin = plugin;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(860, 560),
+            MinimumSize = new Vector2(440, 380),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue),
         };
         Size = new Vector2(1060, 700);
@@ -90,20 +90,45 @@ public sealed class MainWindow : Window, IDisposable
         return (float)have / need;
     }
 
-    public override void PreDraw() => Theme.Push();
+    private IDisposable? bodyFont;
+    private bool compactSidebar;
 
-    public override void PostDraw() => Theme.Pop();
+    public override void PreDraw() => bodyFont = plugin.PushStyle();
+
+    public override void PostDraw()
+    {
+        bodyFont?.Dispose();
+        bodyFont = null;
+        Theme.Pop();
+    }
+
+    private static float Avail => ImGui.GetContentRegionAvail().X;
+
+    // SameLine só se o próximo item couber na mesma linha; senão desce.
+    private static void SameLineIf(float nextWidth, float spacing = -1)
+    {
+        var sp = spacing < 0 ? ImGui.GetStyle().ItemSpacing.X : spacing;
+        ImGui.SameLine(0, sp);
+        if (ImGui.GetContentRegionAvail().X < nextWidth)
+            ImGui.NewLine();
+    }
 
     public override void Draw()
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
 
         var avail = ImGui.GetContentRegionAvail();
-        var sidebarW = 248 * S;
+        compactSidebar = Config.SidebarMode == "compact" || (Config.SidebarMode != "full" && avail.X < 820 * S);
+        var sidebarW = (compactSidebar ? 64 : 248) * S;
 
         ImGui.PushStyleColor(ImGuiCol.ChildBg, Theme.Sidebar);
         if (ImGui.BeginChild("##sidebar", new Vector2(sidebarW, avail.Y), false, ImGuiWindowFlags.NoScrollbar))
-            DrawSidebar();
+        {
+            if (compactSidebar)
+                DrawSidebarCompact();
+            else
+                DrawSidebar();
+        }
         ImGui.EndChild();
         ImGui.PopStyleColor();
 
@@ -113,9 +138,11 @@ public sealed class MainWindow : Window, IDisposable
         dl.AddLine(new Vector2(sbMax.X, ImGui.GetItemRectMin().Y), sbMax, Theme.Border.U32());
 
         ImGui.SameLine(0, 0);
-        if (ImGui.BeginChild("##content", new Vector2(avail.X - sidebarW, avail.Y), false, ImGuiWindowFlags.NoScrollbar))
+        var contentW = avail.X - sidebarW;
+        if (ImGui.BeginChild("##content", new Vector2(contentW, avail.Y), false, ImGuiWindowFlags.NoScrollbar))
         {
-            var pad = new Vector2(26, 22) * S;
+            // margens menores em janelas pequenas
+            var pad = (contentW < 620 * S ? new Vector2(14, 12) : new Vector2(26, 22)) * S;
             ImGui.SetCursorPos(pad);
             if (ImGui.BeginChild("##contentInner", ImGui.GetContentRegionAvail() - pad, false, ImGuiWindowFlags.NoScrollbar))
                 DrawContent();
@@ -143,13 +170,14 @@ public sealed class MainWindow : Window, IDisposable
         dl.AddRectFilled(p, p + new Vector2(logo, logo / 2), Vector4.One.Alpha(0.12f).U32(), 10 * S);
         Widgets.DrawIconCentered(dl, p + new Vector2(logo / 2), FontAwesomeIcon.Hammer, Theme.AccentText);
         var tx = p.X + logo + 12 * S;
+        var textW = innerW - logo - 12 * S;
         float th;
         using (plugin.Fonts.Heading.Push())
         {
-            dl.AddText(new Vector2(tx, p.Y - 2 * S), Theme.Text.U32(), "CRAFT PLANNER");
+            dl.AddText(new Vector2(tx, p.Y - 2 * S), Theme.Text.U32(), Widgets.Ellipsize("CRAFT PLANNER", textW));
             th = ImGui.GetTextLineHeight();
         }
-        dl.AddText(new Vector2(tx, p.Y + th - 4 * S), Theme.TextMute.U32(), "Planejador de crafts");
+        dl.AddText(new Vector2(tx, p.Y + th - 4 * S), Theme.TextMute.U32(), Widgets.Ellipsize("Planejador de crafts", textW));
         ImGui.Dummy(new Vector2(innerW, logo));
 
         ImGui.SetCursorPosX(pad);
@@ -233,7 +261,11 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.SetCursorScreenPos(new Vector2(pos.X - 6 * S, max.Y + 4 * S));
         ImGui.Dummy(Vector2.Zero);
 
-        // menu de contexto
+        DrawListContextMenu(index, list);
+    }
+
+    private void DrawListContextMenu(int index, CraftList list)
+    {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * S);
         if (ImGui.BeginPopup($"##navctx{index}"))
         {
@@ -249,6 +281,112 @@ public sealed class MainWindow : Window, IDisposable
             ImGui.EndPopup();
         }
         ImGui.PopStyleVar();
+    }
+
+    // barra lateral só com ícones (janela estreita ou escolhida em Aparência)
+    private void DrawSidebarCompact()
+    {
+        var full = ImGui.GetContentRegionAvail();
+        var dl = ImGui.GetWindowDrawList();
+        var size = 40 * S;
+        var x = (full.X - size) / 2;
+
+        // marca
+        ImGui.SetCursorPos(new Vector2(x, 18 * S));
+        var p = ImGui.GetCursorScreenPos();
+        dl.AddRectFilled(p, p + new Vector2(size), Theme.Accent.U32(), 10 * S);
+        dl.AddRectFilled(p, p + new Vector2(size, size / 2), Vector4.One.Alpha(0.12f).U32(), 10 * S);
+        Widgets.DrawIconCentered(dl, p + new Vector2(size / 2), FontAwesomeIcon.Hammer, Theme.AccentText);
+        ImGui.Dummy(new Vector2(size));
+        ImGui.Dummy(new Vector2(0, 10 * S));
+
+        // listas: iniciais do nome + anel de progresso
+        var footerH = size + 16 * S;
+        var listH = full.Y - ImGui.GetCursorPosY() - footerH - 8 * S;
+        ImGui.SetCursorPosX(0);
+        if (ImGui.BeginChild("##clists", new Vector2(full.X, MathF.Max(size, listH)), false, ImGuiWindowFlags.NoScrollbar))
+        {
+            for (var i = 0; i < Config.Lists.Count; i++)
+            {
+                var list = Config.Lists[i];
+                var res = GetResult(list);
+                var pct = Completion(res);
+                var selected = i == Config.SelectedList;
+
+                ImGui.SetCursorPosX(x);
+                var pos = ImGui.GetCursorScreenPos();
+                if (ImGui.InvisibleButton($"##cnav{i}", new Vector2(size)))
+                {
+                    Config.SelectedList = i;
+                    editingName = false;
+                    Config.Save();
+                }
+                var hovered = ImGui.IsItemHovered();
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                    ImGui.OpenPopup($"##navctx{i}");
+                if (hovered)
+                {
+                    var missing = res.Raw.Count(l => !l.Done) + res.Crystals.Count(l => !l.Done);
+                    Widgets.Tooltip(list.Entries.Count == 0
+                        ? $"{list.Name}\nLista vazia"
+                        : $"{list.Name}\n{pct * 100:0}%  ·  {(missing == 0 ? "tudo em mãos" : $"{missing} faltando")}");
+                }
+
+                if (selected || hovered)
+                    dl.AddRectFilled(pos, pos + new Vector2(size), (selected ? Theme.Surface2 : Theme.Surface).U32(), 8 * S);
+                if (selected)
+                    dl.AddRectFilled(new Vector2(pos.X - x + 2 * S, pos.Y + 10 * S), new Vector2(pos.X - x + 5 * S, pos.Y + size - 10 * S), Theme.Accent.U32(), 2 * S);
+
+                // anel de progresso
+                var c = pos + new Vector2(size / 2);
+                var r = 14 * S;
+                dl.AddCircle(c, r, Theme.Surface3.U32(), 0, 2.5f * S);
+                if (list.Entries.Count > 0 && pct > 0)
+                {
+                    const float start = -MathF.PI / 2;
+                    dl.PathArcTo(c, r, start, start + MathF.Tau * Math.Clamp(pct, 0f, 1f), 32);
+                    dl.PathStroke((pct >= 0.999f ? Theme.Success : Theme.Accent).U32(), ImDrawFlags.None, 2.5f * S);
+                }
+                var initials = Initials(list.Name);
+                var ts = ImGui.CalcTextSize(initials);
+                dl.AddText(c - ts / 2, (selected ? Theme.Text : Theme.TextDim).U32(), initials);
+
+                ImGui.Dummy(new Vector2(0, 2 * S));
+                DrawListContextMenu(i, list);
+            }
+
+            ImGui.SetCursorPosX(x);
+            if (Widgets.Button("cnew", FontAwesomeIcon.Plus, null, ButtonKind.Ghost, size, "Nova lista"))
+                NewList();
+        }
+        ImGui.EndChild();
+
+        // rodapé: inventário
+        ImGui.SetCursorPos(new Vector2(x, full.Y - footerH));
+        var sp = ImGui.GetCursorScreenPos();
+        var live = plugin.Inventory.IsLive;
+        if (ImGui.InvisibleButton("##cinv", new Vector2(size)))
+            tab = (int)Tab.Inventory;
+        var hov = ImGui.IsItemHovered();
+        if (hov)
+        {
+            var (sources, retainers) = plugin.Inventory.ActiveCounts();
+            Widgets.Tooltip($"Inventário {(live ? "ao vivo" : "offline")}\n{sources} fontes  ·  {retainers} retainer{(retainers == 1 ? "" : "s")}\nClique para abrir as opções");
+        }
+        var ic = sp + new Vector2(size / 2);
+        dl.AddCircleFilled(ic, 15 * S, Theme.Info.Alpha(hov ? 0.25f : 0.15f).U32());
+        Widgets.DrawIconCentered(dl, ic, FontAwesomeIcon.Database, Theme.Info);
+        dl.AddCircleFilled(sp + new Vector2(size - 7 * S, 7 * S), 4 * S, (live ? Theme.Success : Theme.TextMute).U32());
+    }
+
+    private static string Initials(string name)
+    {
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return "?";
+        if (parts.Length == 1)
+            return parts[0].Length >= 2 ? char.ToUpperInvariant(parts[0][0]) + parts[0][1..2].ToLowerInvariant() : parts[0].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}";
     }
 
     private void DrawInventoryStatus(float w, float h)
@@ -290,8 +428,12 @@ public sealed class MainWindow : Window, IDisposable
 
         DrawHeader(list, res);
         ImGui.Dummy(new Vector2(0, 6 * S));
-        DrawKpis(list, res);
-        ImGui.Dummy(new Vector2(0, 8 * S));
+        // janela baixa: os cartões de resumo saem para sobrar espaço para a lista
+        if (ImGui.GetContentRegionAvail().Y >= 470 * S)
+        {
+            DrawKpis(list, res);
+            ImGui.Dummy(new Vector2(0, 8 * S));
+        }
 
         var rawMissing = res.Raw.Count(l => !l.Done);
         var crysMissing = res.Crystals.Count(l => !l.Done);
@@ -302,7 +444,7 @@ public sealed class MainWindow : Window, IDisposable
             (FontAwesomeIcon.Boxes, "Materiais", rawMissing > 0 ? rawMissing.ToString() : null, Theme.Danger),
             (FontAwesomeIcon.Gem, "Cristais", crysMissing > 0 ? crysMissing.ToString() : null, Theme.Danger),
             (FontAwesomeIcon.Hammer, "Intermediários", crafts > 0 ? crafts.ToString() : null, Theme.Warning),
-            (FontAwesomeIcon.Database, "Inventário", null, Theme.TextDim),
+            (FontAwesomeIcon.SlidersH, "Inventário e opções", null, Theme.TextDim),
         };
         if (Widgets.Segmented("tabs", tabs, ref tab))
             filter = string.Empty;
@@ -320,7 +462,8 @@ public sealed class MainWindow : Window, IDisposable
                 break;
             case Tab.Crystals:
                 DrawMaterialTab(res.Crystals, RowMode.Material, false,
-                    FontAwesomeIcon.Gem, "Nenhum cristal", "Os shards, crystals e clusters da lista aparecem aqui.");
+                    FontAwesomeIcon.Gem, "Nenhum cristal", "Os shards, crystals e clusters da lista aparecem aqui.",
+                    () => DrawCrystalCopyBar(res));
                 break;
             case Tab.Intermediates:
                 DrawMaterialTab(res.Intermediates, RowMode.Intermediate, false,
@@ -339,16 +482,19 @@ public sealed class MainWindow : Window, IDisposable
         var avail = ImGui.GetContentRegionAvail().X;
         var startY = ImGui.GetCursorPosY();
 
-        // botões à direita
-        var addW = Widgets.ButtonWidth(FontAwesomeIcon.Plus, "Adicionar itens");
-        var copyW = Widgets.ButtonWidth(FontAwesomeIcon.Clipboard, "Copiar faltantes");
+        // botões à direita (janela estreita: só ícones, o texto vai para a dica)
+        var iconButtons = avail < 600 * S;
+        var addLabel = iconButtons ? null : "Adicionar itens";
+        var copyLabel = iconButtons ? null : "Copiar";
+        var addW = Widgets.ButtonWidth(FontAwesomeIcon.Plus, addLabel);
+        var copyW = Widgets.ButtonWidth(FontAwesomeIcon.Clipboard, copyLabel) + (iconButtons ? 0 : Widgets.IconSize(FontAwesomeIcon.CaretDown).X + 6 * S);
         var gap = 8 * S;
 
         if (editingName)
         {
             using (plugin.Fonts.Title.Push())
             {
-                ImGui.SetNextItemWidth(MathF.Min(420 * S, avail - addW - copyW - 40 * S));
+                ImGui.SetNextItemWidth(MathF.Max(80 * S, MathF.Min(420 * S, avail - addW - copyW - 40 * S)));
                 if (focusRename)
                 {
                     ImGui.SetKeyboardFocusHere();
@@ -362,7 +508,14 @@ public sealed class MainWindow : Window, IDisposable
         }
         else
         {
-            Widgets.FontText(plugin.Fonts.Title, list.Name, Theme.Text);
+            var renameW = ImGui.GetFrameHeight();
+            var titleMax = avail - addW - copyW - gap - renameW - 24 * S;
+            string shown;
+            using (plugin.Fonts.Title.Push())
+                shown = Widgets.Ellipsize(list.Name, MathF.Max(40 * S, titleMax));
+            Widgets.FontText(plugin.Fonts.Title, shown, Theme.Text);
+            if (shown != list.Name && ImGui.IsItemHovered())
+                Widgets.Tooltip(list.Name);
             ImGui.SameLine();
             ImGui.SetCursorPosY(startY + 1 * S);
             if (Widgets.Button("rename", FontAwesomeIcon.PencilAlt, null, ButtonKind.Ghost, 0, "Renomear lista"))
@@ -370,13 +523,10 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         ImGui.SetCursorPosY(startY);
-        ImGui.SameLine(avail - addW - copyW - gap);
-        var anyMissing = res.Raw.Any(l => !l.Done) || res.Crystals.Any(l => !l.Done);
-        if (Widgets.Button("copy", FontAwesomeIcon.Clipboard, "Copiar faltantes", ButtonKind.Secondary, 0,
-                "Copia \"quantidade x nome\" de todos os materiais e cristais que faltam.", !anyMissing))
-            CopyMissing(res);
+        ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX(), avail - addW - copyW - gap));
+        DrawCopyButton(res, copyLabel, copyW);
         ImGui.SameLine(0, gap);
-        if (Widgets.Button("add", FontAwesomeIcon.Plus, "Adicionar itens", ButtonKind.Primary))
+        if (Widgets.Button("add", FontAwesomeIcon.Plus, addLabel, ButtonKind.Primary, 0, iconButtons ? "Adicionar itens" : null))
             plugin.AddItemWindow.IsOpen = true;
 
         var finals = list.Entries.Count;
@@ -391,12 +541,18 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawKpis(CraftList list, CalcResult res)
     {
+        // 4 por linha quando cabe, senão 2 ou 1 (nunca espreme o texto)
         var avail = ImGui.GetContentRegionAvail().X;
         var gap = 12 * S;
         var h = 96 * S;
-        var w = (avail - gap * 3) / 4;
+        var cols = Math.Clamp((int)((avail + gap) / (175 * S + gap)), 1, 4);
+        if (cols == 3)
+            cols = 2;
+        var rows = (4 + cols - 1) / cols;
+        var w = (avail - gap * (cols - 1)) / cols;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
+        Vector2 At(int i) => start + new Vector2((w + gap) * (i % cols), (h + gap) * (i / cols));
 
         var pct = Completion(res);
         var missingUnits = res.Raw.Sum(l => l.Missing);
@@ -407,17 +563,17 @@ public sealed class MainWindow : Window, IDisposable
         var finalsDone = res.Finals.Count(f => f.Remaining == 0);
 
         var empty = list.Entries.Count == 0;
-        Kpi(dl, start, w, h, FontAwesomeIcon.ChartPie, Theme.Accent, "Progresso dos materiais",
+        Kpi(dl, At(0), w, h, FontAwesomeIcon.ChartPie, Theme.Accent, "Progresso dos materiais",
             empty ? "—" : $"{pct * 100:0}%", empty ? "" : (pct >= 0.999f ? "tudo em mãos" : "do total"), pct);
-        Kpi(dl, start + new Vector2((w + gap) * 1, 0), w, h, FontAwesomeIcon.Boxes, missingUnits > 0 ? Theme.Danger : Theme.Success,
+        Kpi(dl, At(1), w, h, FontAwesomeIcon.Boxes, missingUnits > 0 ? Theme.Danger : Theme.Success,
             "Materiais faltando", missingUnits.ToString("N0"), missingKinds == 0 ? "nenhum tipo" : $"em {missingKinds} tipo{(missingKinds == 1 ? "" : "s")}", null);
-        Kpi(dl, start + new Vector2((w + gap) * 2, 0), w, h, FontAwesomeIcon.Hammer, Theme.Warning,
+        Kpi(dl, At(2), w, h, FontAwesomeIcon.Hammer, Theme.Warning,
             "Sínteses intermediárias", syntheses.ToString("N0"), crafts.Count == 0 ? "nada no caminho" : $"{crafts.Count} receita{(crafts.Count == 1 ? "" : "s")}", null);
-        Kpi(dl, start + new Vector2((w + gap) * 3, 0), w, h, FontAwesomeIcon.Gem, crysMissing > 0 ? Theme.Teal : Theme.Success,
+        Kpi(dl, At(3), w, h, FontAwesomeIcon.Gem, crysMissing > 0 ? Theme.Teal : Theme.Success,
             "Cristais faltando", crysMissing.ToString("N0"),
             res.Finals.Count == 0 ? "" : $"{finalsDone}/{res.Finals.Count} produtos prontos", null);
 
-        ImGui.Dummy(new Vector2(avail, h));
+        ImGui.Dummy(new Vector2(avail, h * rows + gap * (rows - 1)));
     }
 
     private void Kpi(ImDrawListPtr dl, Vector2 pos, float w, float h, FontAwesomeIcon icon, Vector4 color,
@@ -511,11 +667,12 @@ public sealed class MainWindow : Window, IDisposable
         // controles à direita
         var rowCenterY = pos.Y + h / 2;
         var trashW = ImGui.GetFrameHeight();
-        var stepW = 124 * S;
+        var narrow = w < 560 * S;   // estreito: sem o selo de status (a cor da faixa já mostra) e stepper menor
+        var stepW = (narrow ? 100 : 124) * S;
         var statusText = done ? "Pronto" : final.Have > 0 ? $"Tenho {final.Have:N0}" : "A fazer";
         var statusColor = done ? Theme.Success : final.Have > 0 ? Theme.Warning : Theme.TextDim;
         var statusIcon = done ? FontAwesomeIcon.CheckCircle : FontAwesomeIcon.Hammer;
-        var pillW = Widgets.PillSize(statusText, statusIcon).X;
+        var pillW = narrow ? -16 * S : Widgets.PillSize(statusText, statusIcon).X;
 
         var x = max.X - 14 * S - trashW;
         ImGui.SetCursorScreenPos(new Vector2(x, rowCenterY - ImGui.GetFrameHeight() / 2));
@@ -531,8 +688,11 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         x -= 16 * S + pillW;
-        var ps = Widgets.PillSize(statusText, statusIcon);
-        Widgets.DrawPill(dl, new Vector2(x, rowCenterY - ps.Y / 2), statusText, statusColor, statusIcon);
+        if (!narrow)
+        {
+            var ps = Widgets.PillSize(statusText, statusIcon);
+            Widgets.DrawPill(dl, new Vector2(x, rowCenterY - ps.Y / 2), statusText, statusColor, statusIcon);
+        }
 
         // texto
         var textX = pos.X + 18 * S + iconSize + 16 * S;
@@ -585,7 +745,7 @@ public sealed class MainWindow : Window, IDisposable
     }
 
     private void DrawMaterialTab(List<MaterialLine> lines, RowMode mode, bool allowGrouping,
-                                 FontAwesomeIcon emptyIcon, string emptyTitle, string emptyText)
+                                 FontAwesomeIcon emptyIcon, string emptyTitle, string emptyText, Action? extra = null)
     {
         if (lines.Count == 0)
         {
@@ -593,21 +753,25 @@ public sealed class MainWindow : Window, IDisposable
             return;
         }
 
-        // barra de ferramentas
-        Widgets.SearchBox("filter", ref filter, "Filtrar por nome...", 280 * S);
-        ImGui.SameLine(0, 18 * S);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6 * S);
+        // barra de ferramentas (cada item desce para a linha de baixo se não couber)
+        Widgets.SearchBox("filter", ref filter, "Filtrar por nome...", MathF.Min(280 * S, Avail));
+        var toggleOffset = (ImGui.GetFrameHeight() + 4 * S - MathF.Max(18 * S, ImGui.GetTextLineHeight())) / 2;
+
+        var hideLabel = mode == RowMode.Intermediate ? "Esconder prontos" : "Esconder completos";
+        SameLineIf(ToggleWidth(hideLabel), 18 * S);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + toggleOffset);
         var hide = Config.HideCompleted;
-        if (Widgets.Toggle("hide", mode == RowMode.Intermediate ? "Esconder prontos" : "Esconder completos", ref hide))
+        if (Widgets.Toggle("hide", hideLabel, ref hide))
         {
             Config.HideCompleted = hide;
             Config.Save();
         }
         if (allowGrouping)
         {
-            ImGui.SameLine(0, 18 * S);
+            const string groupLabel = "Agrupar por categoria";
+            SameLineIf(ToggleWidth(groupLabel), 18 * S);
             var group = Config.GroupByCategory;
-            if (Widgets.Toggle("group", "Agrupar por categoria", ref group))
+            if (Widgets.Toggle("group", groupLabel, ref group))
             {
                 Config.GroupByCategory = group;
                 Config.Save();
@@ -616,8 +780,15 @@ public sealed class MainWindow : Window, IDisposable
 
         var done = lines.Count(l => mode == RowMode.Intermediate ? l.ToCraft == 0 : l.Done);
         var summary = $"{done} de {lines.Count} completos";
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - ImGui.CalcTextSize(summary).X - 0);
+        var summaryW = ImGui.CalcTextSize(summary).X;
+        ImGui.SameLine(0, 18 * S);
+        if (Avail < summaryW)
+            ImGui.NewLine();
+        else
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Avail - summaryW);
         ImGui.TextColored(done == lines.Count ? Theme.Success : Theme.TextMute, summary);
+
+        extra?.Invoke();
 
         ImGui.Dummy(new Vector2(0, 2 * S));
 
@@ -671,11 +842,28 @@ public sealed class MainWindow : Window, IDisposable
     private void DrawInventory()
     {
         var avail = ImGui.GetContentRegionAvail();
-        var leftW = 330 * S;
+        var leftW = 340 * S;
         var gap = 16 * S;
 
+        // estreito: tudo numa coluna só (opções, aparência e depois as fontes)
+        if (avail.X < leftW + gap + 300 * S)
+        {
+            if (ImGui.BeginChild("##invStack", avail, false))
+            {
+                Card("##optCard", DrawOptionsCard);
+                Card("##lookCard", DrawAppearance, Theme.Accent);
+                ImGui.Dummy(new Vector2(0, 6 * S));
+                DrawSourcesList();
+            }
+            ImGui.EndChild();
+            return;
+        }
+
         if (ImGui.BeginChild("##invOptions", new Vector2(leftW, avail.Y), false))
-            DrawOptionsCard(leftW);
+        {
+            Card("##optCard", DrawOptionsCard);
+            Card("##lookCard", DrawAppearance, Theme.Accent);
+        }
         ImGui.EndChild();
 
         ImGui.SameLine(0, gap);
@@ -684,19 +872,50 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.EndChild();
     }
 
-    private void DrawOptionsCard(float width)
-    {
-        var dl = ImGui.GetWindowDrawList();
-        var pos = ImGui.GetCursorScreenPos();
-        var pad = 18 * S;
-        var h = 372 * S;
-        Widgets.DrawCard(dl, pos, pos + new Vector2(width - 2 * S, h));
+    // Cartão com altura automática: usa a altura do conteúdo medida no frame anterior.
+    private static readonly Dictionary<string, float> CardHeights = new();
 
-        ImGui.SetCursorScreenPos(pos + new Vector2(pad, pad));
-        ImGui.BeginGroup();
-        Widgets.FontText(plugin.Fonts.Title, "Fontes contadas", Theme.Text);
-        Widgets.Muted("Onde o plugin procura seus itens.");
-        ImGui.Dummy(new Vector2(0, 6 * S));
+    private static void Card(string id, Action body, Vector4? accent = null)
+    {
+        var pad = new Vector2(18, 16) * S;
+        var h = CardHeights.TryGetValue(id, out var known) ? known : 60 * S;
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, Theme.Surface);
+        ImGui.PushStyleColor(ImGuiCol.Border, Theme.BorderSoft);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10 * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildBorderSize, 1);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, pad);
+        if (ImGui.BeginChild(id, new Vector2(-1, h), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            if (accent is { } a)
+            {
+                var p = ImGui.GetWindowPos();
+                var sz = ImGui.GetWindowSize();
+                ImGui.GetWindowDrawList().AddRectFilled(p + new Vector2(0, 12 * S), new Vector2(p.X + 3 * S, p.Y + sz.Y - 12 * S), a.U32(), 2 * S);
+            }
+            body();
+            CardHeights[id] = MathF.Max(24 * S, ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y + pad.Y);
+        }
+        ImGui.EndChild();
+        ImGui.PopStyleVar(3);
+        ImGui.PopStyleColor(2);
+        ImGui.Dummy(new Vector2(0, 4 * S));
+    }
+
+    private void CardTitle(string title, string? sub = null)
+    {
+        Widgets.FontText(plugin.Fonts.Title, title, Theme.Text);
+        if (sub != null)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextColored(Theme.TextMute, sub);
+            ImGui.PopTextWrapPos();
+        }
+        ImGui.Dummy(new Vector2(0, 4 * S));
+    }
+
+    private void DrawOptionsCard()
+    {
+        CardTitle("Fontes contadas", "Onde o plugin procura seus itens.");
 
         var changed = false;
         var v = Config.IncludeRetainers;
@@ -740,21 +959,164 @@ public sealed class MainWindow : Window, IDisposable
             changed = true;
         }
 
-        ImGui.Dummy(new Vector2(0, 10 * S));
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - pad * 2 - 4 * S);
+        ImGui.Dummy(new Vector2(0, 6 * S));
+        ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.TextMute,
             "Retainers, saddlebag e baú da FC só são lidos quando você os abre no jogo. Abra cada retainer uma vez na bell; o conteúdo fica salvo entre sessões.");
         ImGui.PopTextWrapPos();
-        ImGui.EndGroup();
-
-        ImGui.SetCursorScreenPos(pos);
-        ImGui.Dummy(new Vector2(width - 2 * S, h));
 
         if (changed)
         {
             plugin.Inventory.NotifyConfigChanged();
             MarkChanged();
         }
+    }
+
+    // ===================== Aparência =====================
+
+    private float? pendingScale;   // o tamanho só é aplicado ao soltar o controle (senão a janela muda embaixo do mouse)
+    private bool lookDirty;
+
+    private static readonly (string Label, float Value)[] SizePresets = { ("Pequeno", 0.85f), ("Normal", 1f), ("Grande", 1.15f), ("Enorme", 1.3f) };
+
+    private static readonly (string Mode, FontAwesomeIcon Icon, string Label)[] SidebarModes =
+    {
+        ("auto", FontAwesomeIcon.Magic, "Automática"), ("full", FontAwesomeIcon.Columns, "Completa"), ("compact", FontAwesomeIcon.Bars, "Só ícones"),
+    };
+
+    private void DrawAppearance()
+    {
+        CardTitle("Aparência", "Muda na hora e fica salvo.");
+
+        // cor de destaque
+        Widgets.Dim("Cor de destaque");
+        Swatches("acc", Theme.AccentPresets, Config.AccentColor, c => { Config.AccentColor = c; lookDirty = true; });
+        CustomColor("accCustom", Config.AccentColor, c => { Config.AccentColor = c; lookDirty = true; });
+        ImGui.Dummy(new Vector2(0, 2 * S));
+
+        // fundo
+        Widgets.Dim("Fundo");
+        Swatches("bg", Theme.BackgroundPresets, Config.BackgroundColor, c => { Config.BackgroundColor = c; lookDirty = true; });
+        CustomColor("bgCustom", Config.BackgroundColor, c => { Config.BackgroundColor = c; lookDirty = true; });
+        ImGui.Dummy(new Vector2(0, 2 * S));
+
+        Widgets.Dim("Opacidade da janela");
+        var op = Config.WindowOpacity * 100f;
+        ImGui.SetNextItemWidth(MathF.Min(240 * S, Avail));
+        if (ImGui.SliderFloat("##opacity", ref op, 50, 100, "%.0f%%"))
+        {
+            Config.WindowOpacity = op / 100f;
+            lookDirty = true;
+        }
+        if (ImGui.IsItemHovered())
+            Widgets.Tooltip("Deixa o fundo da janela transparente para ver o jogo atrás.");
+
+        // tamanho do texto e da interface
+        ImGui.Dummy(new Vector2(0, 2 * S));
+        Widgets.Dim("Tamanho do texto e da interface");
+        for (var i = 0; i < SizePresets.Length; i++)
+        {
+            var (label, value) = SizePresets[i];
+            if (i > 0)
+                SameLineIf(Widgets.ButtonWidth(null, label), 6 * S);
+            var on = Math.Abs(Config.UiScale - value) < 0.01f;
+            if (Widgets.Button("sz" + label, null, label, on ? ButtonKind.Primary : ButtonKind.Secondary))
+            {
+                Config.UiScale = value;
+                pendingScale = null;
+                lookDirty = true;
+            }
+        }
+        var pct = (pendingScale ?? Config.UiScale) * 100f;
+        ImGui.SetNextItemWidth(MathF.Min(240 * S, Avail));
+        ImGui.SliderFloat("##scale", ref pct, 70, 160, "%.0f%%");
+        if (ImGui.IsItemActive())
+            pendingScale = pct / 100f;
+        if (ImGui.IsItemDeactivated() && pendingScale.HasValue)
+        {
+            Config.UiScale = MathF.Round(pendingScale.Value * 20f) / 20f;   // passos de 5%
+            pendingScale = null;
+            lookDirty = true;
+        }
+        if (ImGui.IsItemHovered())
+            Widgets.Tooltip("Ajuste fino. Arraste e solte: o tamanho muda quando você solta.");
+
+        // barra lateral
+        ImGui.Dummy(new Vector2(0, 2 * S));
+        Widgets.Dim("Barra lateral");
+        for (var i = 0; i < SidebarModes.Length; i++)
+        {
+            var (mode, icon, label) = SidebarModes[i];
+            if (i > 0)
+                SameLineIf(Widgets.ButtonWidth(icon, label), 6 * S);
+            var on = Config.SidebarMode == mode;
+            if (Widgets.Button("sb" + mode, icon, label, on ? ButtonKind.Primary : ButtonKind.Secondary, 0,
+                    mode == "auto" ? "Vira só ícones quando a janela fica estreita." : null))
+            {
+                Config.SidebarMode = mode;
+                lookDirty = true;
+            }
+        }
+
+        ImGui.Dummy(new Vector2(0, 4 * S));
+        if (Widgets.Button("lookReset", FontAwesomeIcon.Undo, "Restaurar padrão", ButtonKind.Ghost))
+        {
+            var d = new Configuration();
+            Config.AccentColor = d.AccentColor;
+            Config.BackgroundColor = d.BackgroundColor;
+            Config.WindowOpacity = d.WindowOpacity;
+            Config.UiScale = d.UiScale;
+            Config.SidebarMode = d.SidebarMode;
+            pendingScale = null;
+            lookDirty = true;
+        }
+
+        // salva quando nenhum controle está sendo arrastado
+        if (lookDirty && !ImGui.IsAnyItemActive())
+        {
+            lookDirty = false;
+            Config.Save();
+        }
+    }
+
+    // bolinhas de cor; a escolhida ganha um anel
+    private static void Swatches(string id, (string Name, uint Rgb)[] presets, uint current, Action<uint> set)
+    {
+        var d = 24 * S;
+        var dl = ImGui.GetWindowDrawList();
+        for (var i = 0; i < presets.Length; i++)
+        {
+            if (i > 0)
+                SameLineIf(d, 8 * S);
+            var pos = ImGui.GetCursorScreenPos();
+            if (ImGui.InvisibleButton($"##{id}{i}", new Vector2(d)))
+                set(presets[i].Rgb);
+            var hovered = ImGui.IsItemHovered();
+            if (hovered)
+                Widgets.Tooltip(presets[i].Name);
+            var c = pos + new Vector2(d / 2);
+            dl.AddCircleFilled(c, d / 2 - 3 * S, Theme.Hex(presets[i].Rgb).U32());
+            dl.AddCircle(c, d / 2 - 3 * S, Vector4.One.Alpha(0.15f).U32(), 0, 1);
+            if (presets[i].Rgb == current)
+                dl.AddCircle(c, d / 2, Theme.Text.U32(), 0, 2 * S);
+            else if (hovered)
+                dl.AddCircle(c, d / 2, Theme.TextMute.U32(), 0, 1.5f * S);
+        }
+    }
+
+    // seletor livre de cor (abre o seletor do ImGui)
+    private static void CustomColor(string id, uint current, Action<uint> set)
+    {
+        SameLineIf(24 * S + 70 * S, 12 * S);
+        var v = Theme.Hex(current);
+        var rgb = new Vector3(v.X, v.Y, v.Z);
+        if (ImGui.ColorEdit3("##" + id, ref rgb, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel | ImGuiColorEditFlags.NoAlpha))
+            set(Theme.ToRgb(new Vector4(rgb, 1)));
+        if (ImGui.IsItemHovered())
+            Widgets.Tooltip("Escolher outra cor");
+        ImGui.SameLine(0, 6 * S);
+        ImGui.AlignTextToFramePadding();
+        Widgets.Muted("outra");
     }
 
     private void DrawSourcesList()
@@ -821,9 +1183,10 @@ public sealed class MainWindow : Window, IDisposable
         Widgets.DrawIconCentered(dl, c, icon, color);
 
         var x = pos.X + 52 * S;
-        dl.AddText(new Vector2(x, pos.Y + 8 * S), Theme.Text.U32(), source.Label);
+        var labelW = w - 52 * S - 150 * S;
+        dl.AddText(new Vector2(x, pos.Y + 8 * S), Theme.Text.U32(), Widgets.Ellipsize(source.Label, labelW));
         dl.AddText(new Vector2(x, pos.Y + 26 * S), Theme.TextMute.U32(),
-            $"{source.Items.Count:N0} itens  ·  {source.Items.Values.Sum():N0} unidades");
+            Widgets.Ellipsize($"{source.Items.Count:N0} itens  ·  {source.Items.Values.Sum():N0} unidades", labelW));
 
         var age = DateTime.UtcNow - source.Updated;
         var (ageText, ageColor) = age.TotalMinutes < 2 ? ("agora", Theme.Success)
@@ -929,20 +1292,112 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.PopStyleVar();
     }
 
-    private void CopyMissing(CalcResult res)
+    // ===================== Copiar =====================
+
+    /// <summary>Botão "Copiar" com menu: faltantes (tudo, materiais, cristais) e total de cristais para o Teamcraft Buyer.</summary>
+    private void DrawCopyButton(CalcResult res, string? label, float width)
+    {
+        const string popup = "##copyMenu";
+        var anyLines = res.Raw.Count > 0 || res.Crystals.Count > 0;
+        if (Widgets.Button("copy", FontAwesomeIcon.Clipboard, label, ButtonKind.Secondary, width,
+                label == null ? "Copiar faltantes / total de cristais" : null, !anyLines))
+            ImGui.OpenPopup(popup);
+        if (label != null)
+        {
+            var max = ImGui.GetItemRectMax();
+            var min = ImGui.GetItemRectMin();
+            var cs = Widgets.IconSize(FontAwesomeIcon.CaretDown);
+            Widgets.DrawIcon(ImGui.GetWindowDrawList(), new Vector2(max.X - ImGui.GetStyle().FramePadding.X - cs.X, min.Y + (max.Y - min.Y - cs.Y) / 2),
+                FontAwesomeIcon.CaretDown, anyLines ? Theme.TextDim : Theme.TextMute.Alpha(0.5f));
+        }
+
+        ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + 4 * S), ImGuiCond.Appearing, new Vector2(1, 0));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * S);
+        if (ImGui.BeginPopup(popup))
+        {
+            var rawMissing = res.Raw.Where(l => l.Missing > 0).ToList();
+            var crysMissing = res.Crystals.Where(l => l.Missing > 0).ToList();
+
+            Widgets.Overline("Faltantes");
+            if (CopyMenuItem(FontAwesomeIcon.ClipboardList, "Tudo que falta", $"{rawMissing.Count + crysMissing.Count} itens", rawMissing.Count + crysMissing.Count > 0))
+                CopyLines(rawMissing.Concat(crysMissing).Select(l => (l.ItemId, l.Missing)), "itens faltantes");
+            if (CopyMenuItem(FontAwesomeIcon.Boxes, "Só materiais", $"{rawMissing.Count} itens", rawMissing.Count > 0))
+                CopyLines(rawMissing.Select(l => (l.ItemId, l.Missing)), "materiais faltantes");
+            if (CopyMenuItem(FontAwesomeIcon.Gem, "Só cristais", $"{crysMissing.Count} tipos", crysMissing.Count > 0))
+                CopyLines(crysMissing.Select(l => (l.ItemId, l.Missing)), "cristais faltantes");
+
+            ImGui.Dummy(new Vector2(0, 2 * S));
+            ImGui.Separator();
+            ImGui.Dummy(new Vector2(0, 2 * S));
+            Widgets.Overline("Para o Teamcraft Buyer");
+            if (CopyMenuItem(FontAwesomeIcon.ShoppingCart, "Copiar quantidade total de cristais",
+                    $"{res.Crystals.Sum(l => l.Required):N0} no total", res.Crystals.Count > 0))
+                CopyLines(res.Crystals.Select(l => (l.ItemId, l.Required)), "cristais (quantidade total)");
+            if (ImGui.IsItemHovered())
+                Widgets.Tooltip("Copia o total de cada cristal que a lista usa, sem descontar o que você já tem.\nNo Teamcraft Buyer: cole na página Lista e use \"Importar da lista\" na aba Cristais.\nEle confere inventário e retainers e compra só o que falta.");
+            ImGui.EndPopup();
+        }
+        ImGui.PopStyleVar();
+    }
+
+    private static float ToggleWidth(string label) => 32 * S + 10 * S + ImGui.CalcTextSize(label).X;
+
+    // aba Cristais: atalhos de cópia logo acima da lista
+    private void DrawCrystalCopyBar(CalcResult res)
+    {
+        ImGui.Dummy(new Vector2(0, 2 * S));
+        const string totalLabel = "Copiar quantidade total de cristais";
+        const string missLabel = "Copiar só o que falta";
+        var total = res.Crystals.Sum(l => l.Required);
+        if (Widgets.Button("crysTotal", FontAwesomeIcon.ShoppingCart, totalLabel, ButtonKind.Primary, 0,
+                $"{total:N0} cristais no total, sem descontar o que você já tem.\nNo Teamcraft Buyer: cole na página Lista e use \"Importar da lista\" na aba Cristais.\nEle confere inventário e retainers e compra só o que falta."))
+            CopyLines(res.Crystals.Select(l => (l.ItemId, l.Required)), "cristais (quantidade total)");
+        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Clipboard, missLabel), 8 * S);
+        var anyMissing = res.Crystals.Any(l => l.Missing > 0);
+        if (Widgets.Button("crysMissing", FontAwesomeIcon.Clipboard, missLabel, ButtonKind.Secondary, 0,
+                anyMissing ? "Desconta o que o Craft Planner já encontrou no inventário e nos retainers." : "Nenhum cristal faltando.", !anyMissing))
+            CopyLines(res.Crystals.Select(l => (l.ItemId, l.Missing)), "cristais faltantes");
+    }
+
+    private bool CopyMenuItem(FontAwesomeIcon icon, string label, string hint, bool enabled)
+    {
+        var w = MathF.Max(300 * S, ImGui.CalcTextSize(label).X + ImGui.CalcTextSize(hint).X + 70 * S);
+        var h = ImGui.GetFrameHeight() + 4 * S;
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton($"##cm{label}", new Vector2(w, h)) && enabled;
+        var hovered = ImGui.IsItemHovered() && enabled;
+        var dl = ImGui.GetWindowDrawList();
+        if (hovered)
+            dl.AddRectFilled(pos, pos + new Vector2(w, h), Theme.Surface2.U32(), 6 * S);
+        var fg = enabled ? Theme.Text : Theme.TextMute;
+        var isz = Widgets.IconSize(icon);
+        Widgets.DrawIcon(dl, new Vector2(pos.X + 10 * S, pos.Y + (h - isz.Y) / 2), icon, enabled ? Theme.Accent : Theme.TextMute);
+        var ty = pos.Y + (h - ImGui.GetTextLineHeight()) / 2;
+        dl.AddText(new Vector2(pos.X + 34 * S, ty), fg.U32(), label);
+        var hs = ImGui.CalcTextSize(hint);
+        dl.AddText(new Vector2(pos.X + w - 10 * S - hs.X, ty), Theme.TextMute.U32(), hint);
+        if (clicked)
+            ImGui.CloseCurrentPopup();
+        return clicked;
+    }
+
+    /// <summary>Copia "quantidade x nome" por linha (formato que o Teamcraft e o Teamcraft Buyer leem).</summary>
+    private void CopyLines(IEnumerable<(uint ItemId, long Quantity)> lines, string what)
     {
         var sb = new StringBuilder();
         var count = 0;
-        foreach (var line in res.Raw.Concat(res.Crystals).Where(l => l.Missing > 0))
+        foreach (var (itemId, qty) in lines)
         {
-            sb.AppendLine($"{line.Missing}x {plugin.GameData.ItemName(line.ItemId)}");
+            if (qty <= 0)
+                continue;
+            sb.AppendLine($"{qty}x {plugin.GameData.ItemName(itemId)}");
             count++;
         }
         ImGui.SetClipboardText(sb.ToString());
         Plugin.Notifications.AddNotification(new Notification
         {
             Title = "Craft Planner",
-            Content = $"{count} itens faltantes copiados para a área de transferência.",
+            Content = $"{count} {what} copiados para a área de transferência.",
             Type = NotificationType.Success,
         });
     }

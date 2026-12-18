@@ -86,12 +86,25 @@ internal static class ItemRows
             }
         }
 
-        // lado direito: pill + barra
-        var pillSize = Widgets.PillSize(statusText, statusIcon);
-        var pillPos = new Vector2(max.X - 16 * S - pillSize.X, pos.Y + (h - pillSize.Y) / 2);
-        Widgets.DrawPill(dl, pillPos, statusText, statusColor, statusIcon);
+        // lado direito: pill + barra (estreito: o status vira só um ícone e a barra encolhe)
+        var narrow = w < 560 * S;
+        Vector2 pillPos;
+        if (narrow)
+        {
+            var r = 12 * S;
+            var c = new Vector2(max.X - 14 * S - r, pos.Y + h / 2);
+            dl.AddCircleFilled(c, r, statusColor.Alpha(0.15f).U32());
+            Widgets.DrawIconCentered(dl, c, statusIcon, statusColor);
+            pillPos = new Vector2(c.X - r, c.Y);
+        }
+        else
+        {
+            var pillSize = Widgets.PillSize(statusText, statusIcon);
+            pillPos = new Vector2(max.X - 16 * S - pillSize.X, pos.Y + (h - pillSize.Y) / 2);
+            Widgets.DrawPill(dl, pillPos, statusText, statusColor, statusIcon);
+        }
 
-        var barW = 120 * S;
+        var barW = (narrow ? 84 : 120) * S;
         var barX = pillPos.X - 18 * S - barW;
         var counts = $"{line.Have:N0} / {line.Required:N0}";
         var cs = ImGui.CalcTextSize(counts);

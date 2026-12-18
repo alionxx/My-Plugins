@@ -32,16 +32,23 @@ public sealed class AddItemWindow : Window, IDisposable
         this.plugin = plugin;
         Size = new Vector2(680, 620);
         SizeCondition = ImGuiCond.FirstUseEver;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(560, 420), MaximumSize = new Vector2(float.MaxValue) };
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(420, 380), MaximumSize = new Vector2(float.MaxValue) };
     }
 
     public void Dispose() { }
 
     public override void OnOpen() => focusSearch = true;
 
-    public override void PreDraw() => Theme.Push();
+    private IDisposable? bodyFont;
 
-    public override void PostDraw() => Theme.Pop();
+    public override void PreDraw() => bodyFont = plugin.PushStyle();
+
+    public override void PostDraw()
+    {
+        bodyFont?.Dispose();
+        bodyFont = null;
+        Theme.Pop();
+    }
 
     public override void Draw()
     {
@@ -87,10 +94,15 @@ public sealed class AddItemWindow : Window, IDisposable
         };
         Widgets.Segmented("kind", kinds, ref kindFilter);
 
-        // filtros: jobs
-        ImGui.SameLine(0, 14 * S);
-        var rowY = ImGui.GetCursorPosY();
+        // filtros: jobs (descem para a linha de baixo se não couberem ao lado)
         var iconSz = 26 * S;
+        ImGui.SameLine(0, 14 * S);
+        if (ImGui.GetContentRegionAvail().X < GameData.JobAbbr.Length * (iconSz + 4 * S))
+        {
+            ImGui.NewLine();
+            ImGui.SetCursorPosY(ImGui.GetCursorPosY() - (34 * S - iconSz) / 2);
+        }
+        var rowY = ImGui.GetCursorPosY();
         ImGui.SetCursorPosY(rowY + (34 * S - iconSz) / 2);
         var dl = ImGui.GetWindowDrawList();
         for (var j = 0; j < GameData.JobAbbr.Length; j++)
@@ -117,9 +129,17 @@ public sealed class AddItemWindow : Window, IDisposable
         Widgets.Dim("Quantidade");
         ImGui.SameLine();
         Widgets.Stepper("qty", ref quantity, 1, 9999, 130 * S);
+        const string shiftHint = "Shift + clique muda de 10 em 10";
         ImGui.SameLine(0, 14 * S);
-        ImGui.AlignTextToFramePadding();
-        Widgets.Muted("Shift + clique muda de 10 em 10");
+        if (ImGui.GetContentRegionAvail().X >= ImGui.CalcTextSize(shiftHint).X)
+        {
+            ImGui.AlignTextToFramePadding();
+            Widgets.Muted(shiftHint);
+        }
+        else
+        {
+            ImGui.NewLine();
+        }
 
         UpdateResults();
 

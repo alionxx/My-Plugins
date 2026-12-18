@@ -39,7 +39,8 @@ public sealed class Plugin : IDalamudPlugin
 
         GameData = new GameData();
         Inventory = new InventoryTracker(Configuration);
-        Fonts = new Fonts();
+        Theme.Configure(Configuration.AccentColor, Configuration.BackgroundColor, Configuration.WindowOpacity, Configuration.UiScale);
+        Fonts = new Fonts(Configuration.UiScale);
 
         MainWindow = new MainWindow(this);
         AddItemWindow = new AddItemWindow(this);
@@ -73,6 +74,16 @@ public sealed class Plugin : IDalamudPlugin
         AddItemWindow.Dispose();
         Inventory.Dispose();
         Fonts.Dispose();
+    }
+
+    /// <summary>Aplica a aparência escolhida (cores, opacidade, tamanho) e empurra o tema e a fonte do texto.</summary>
+    public IDisposable PushStyle()
+    {
+        var c = Configuration;
+        Theme.Configure(c.AccentColor, c.BackgroundColor, c.WindowOpacity, c.UiScale);
+        Fonts.EnsureScale(c.UiScale);
+        Theme.Push();
+        return Fonts.Body.Push();
     }
 
     private void OnCommand(string command, string args) => ToggleMain();

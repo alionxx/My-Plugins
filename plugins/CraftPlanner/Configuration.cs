@@ -25,6 +25,13 @@ public class Configuration : IPluginConfiguration
 
     public bool GroupByCategory { get; set; } = true;
 
+    // aparência
+    public uint AccentColor { get; set; } = 0xE0AE4C;     // RGB da cor de destaque
+    public uint BackgroundColor { get; set; } = 0x12141A; // RGB do fundo
+    public float WindowOpacity { get; set; } = 1f;
+    public float UiScale { get; set; } = 1f;              // tamanho do texto e da interface
+    public string SidebarMode { get; set; } = "auto";     // auto | full | compact
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }
 

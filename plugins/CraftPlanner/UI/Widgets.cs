@@ -194,6 +194,11 @@ internal static class Widgets
     {
         var h = 18 * S;
         var w = 32 * S;
+        // rótulo encurtado (com "...") se não couber; o texto inteiro aparece na dica
+        var full = label;
+        label = Ellipsize(label, ImGui.GetContentRegionAvail().X - w - 10 * S);
+        if (description == null && label != full) description = full;
+        else if (label != full) description = full + "\n\n" + description;
         var labelSize = ImGui.CalcTextSize(label);
         var rowH = MathF.Max(h, labelSize.Y);
         var pos = ImGui.GetCursorScreenPos();
@@ -304,6 +309,12 @@ internal static class Widgets
             widths[i] = w;
         }
 
+        // janela estreita: só ícones (o nome aparece na dica e o contador vira um ponto)
+        var iconOnly = widths.Sum() + 8 * S > ImGui.GetContentRegionAvail().X;
+        if (iconOnly)
+            for (var i = 0; i < items.Count; i++)
+                widths[i] = IconSize(items[i].Icon).X + 30 * S;
+
         var totalW = widths.Sum() + 8 * S;
         dl.AddRectFilled(start, start + new Vector2(totalW, h), Theme.Surface.U32(), 9 * S);
         dl.AddRect(start, start + new Vector2(totalW, h), Theme.BorderSoft.U32(), 9 * S);
@@ -340,6 +351,16 @@ internal static class Widgets
             var ty = min.Y + (max.Y - min.Y - ImGui.GetTextLineHeight()) / 2;
             var cx = min.X + 14 * S;
             var isz = IconSize(icon);
+            if (iconOnly)
+            {
+                DrawIcon(dl, new Vector2(min.X + (w - isz.X) / 2, min.Y + (max.Y - min.Y - isz.Y) / 2), icon, iconCol);
+                if (badge != null)
+                    dl.AddCircleFilled(new Vector2(max.X - 6 * S, min.Y + 6 * S), 3.5f * S, badgeColor.U32());
+                if (hovered)
+                    Tooltip(badge != null ? $"{label} ({badge})" : label);
+                x += w;
+                continue;
+            }
             DrawIcon(dl, new Vector2(cx, min.Y + (max.Y - min.Y - isz.Y) / 2), icon, iconCol);
             cx += isz.X + 8 * S;
             dl.AddText(new Vector2(cx, ty), fg.U32(), label);
