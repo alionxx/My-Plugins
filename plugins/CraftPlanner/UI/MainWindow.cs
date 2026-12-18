@@ -467,7 +467,8 @@ public sealed class MainWindow : Window, IDisposable
                 break;
             case Tab.Intermediates:
                 DrawMaterialTab(res.Intermediates, RowMode.Intermediate, false,
-                    FontAwesomeIcon.Hammer, "Nada para craftar no caminho", "Itens intermediários (lingotes, tábuas, rebites...) aparecem aqui.");
+                    FontAwesomeIcon.Hammer, "Nada para craftar no caminho", "Itens intermediários (lingotes, tábuas, rebites...) aparecem aqui.",
+                    () => DrawArtisanExportBar(res));
                 break;
             case Tab.Inventory:
                 DrawInventory();
@@ -1341,6 +1342,25 @@ public sealed class MainWindow : Window, IDisposable
     }
 
     private static float ToggleWidth(string label) => 32 * S + 10 * S + ImGui.CalcTextSize(label).X;
+
+    // aba Intermediários: exporta o que falta craftar no formato de importação do Artisan
+    private void DrawArtisanExportBar(CalcResult res)
+    {
+        ImGui.Dummy(new Vector2(0, 2 * S));
+        var toCraft = res.Intermediates.Where(l => l.ToCraft > 0).ToList();
+        if (Widgets.Button("artisan", FontAwesomeIcon.FileExport, "Exportar para o Artisan", ButtonKind.Primary, 0,
+                toCraft.Count == 0
+                    ? "Nenhum intermediário para craftar."
+                    : $"Copia os {toCraft.Count} intermediários que faltam craftar, dos mais básicos aos mais avançados.\n" +
+                      "No Artisan: Crafting Lists > Import From Teamcraft > cole no campo \"Pre-craft Items\".",
+                toCraft.Count == 0))
+        {
+            // Artisan cria a lista na ordem colada: quem é ingrediente de outro intermediário vem primeiro (nível mais fundo).
+            // A quantidade é em itens; o Artisan divide pelo rendimento da receita.
+            CopyLines(toCraft.OrderByDescending(l => l.Level).ThenBy(l => plugin.GameData.ItemName(l.ItemId))
+                    .Select(l => (l.ItemId, l.ToCraft)), "intermediários para o Artisan");
+        }
+    }
 
     // aba Cristais: atalhos de cópia logo acima da lista
     private void DrawCrystalCopyBar(CalcResult res)
