@@ -24,7 +24,7 @@ dotnet build plugins/MeuPlugin
 ## Testar antes de publicar
 
 Em `/xlsettings` > **Experimental** > **Dev Plugin Locations**, adicione o caminho completo de
-`plugins\MeuPlugin\bin\x64\Debug\MeuPlugin.dll`. Depois ative o plugin em `/xlplugins` > **Dev Tools**.
+`plugins\MeuPlugin\bin\Debug\MeuPlugin.dll`. Depois ative o plugin em `/xlplugins` > **Dev Tools**.
 
 ## Publicar
 

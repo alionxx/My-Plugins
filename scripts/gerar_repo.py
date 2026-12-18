@@ -16,7 +16,7 @@ dist.mkdir()
 entries = []
 for project in sorted((root / "plugins").glob("*/*.csproj")):
     name = project.stem
-    out = project.parent / "bin" / "x64" / "Release" / name
+    out = project.parent / "bin" / "Release" / name
     package, manifest_file = out / "latest.zip", out / f"{name}.json"
     if not package.exists() or not manifest_file.exists():
         sys.exit(f"Pacote não encontrado para {name} em {out}")
