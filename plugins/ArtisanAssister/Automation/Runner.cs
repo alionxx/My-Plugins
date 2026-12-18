@@ -28,6 +28,7 @@ public sealed unsafe partial class Runner : IDisposable
     {
         Plugin.Fw.Update -= OnUpdate;
         if (Phase is Phase.Craft && ArtisanIpc.IsBusy()) ArtisanIpc.Stop();
+        RestoreQuickSynth();
     }
 
     // ---------- estado público (lido pela janela) ----------
@@ -94,7 +95,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (Plan == null || Plan.Batches.Count == 0 || Running) return;
         BatchIndex = Math.Clamp(fromBatch, 0, Plan.Batches.Count - 1);
         for (int i = 0; i < BatchIndex; i++) DoneBatches.Add(i);
-        StepIndex = 0; FinalSession = false;
+        StepIndex = 0; FinalSession = false; qsWarned = false;
         Paused = false; PauseRequested = false; pausedAt = null;
         StartedAt = DateTime.UtcNow;
         Note($"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}.", LogKind.Good);
@@ -125,15 +126,47 @@ public sealed unsafe partial class Runner : IDisposable
     {
         if (!Running) return;
         if (Phase == Phase.Craft && ArtisanIpc.IsBusy()) ArtisanIpc.Stop();
+        RestoreQuickSynth();
         elapsedBefore = Elapsed;
         Phase = Phase.Idle; Paused = false; PauseRequested = false; pausedAt = null;
         CurrentLabel = "";
+        if (PullMode) { PullMode = false; elapsedBefore = savedElapsed; }
         Note("Parado.", LogKind.Warn);
+    }
+
+    // ---------- puxar prontos (só retirada, sem craft) ----------
+    public bool PullMode { get; private set; }
+    readonly Dictionary<uint, long> pullTargets = new();
+    TimeSpan savedElapsed;
+
+    /// <summary>
+    /// Vai ao sino e retira dos retainers até ter no inventário 'targets[id]' de cada item
+    /// (ex.: os itens do workshop já craftados, para entregar nas fases). Traz o que couber.
+    /// </summary>
+    public void StartPull(Dictionary<uint, long> targets)
+    {
+        if (Running || targets.Count == 0) return;
+        pullTargets.Clear();
+        foreach (var (id, q) in targets) if (q > 0) pullTargets[id] = q;
+        PullMode = true; savedElapsed = elapsedBefore;
+        Paused = false; PauseRequested = false; pausedAt = null;
+        StartedAt = DateTime.UtcNow;
+        LeaveCraftThenBell(false);
+    }
+
+    void EndPull()
+    {
+        PullMode = false;
+        elapsedBefore = savedElapsed;
+        Phase = Plan != null && DoneBatches.Count == Plan.Batches.Count && Plan.Batches.Count > 0 ? Phase.Finished : Phase.Idle;
+        CurrentLabel = "";
+        Note("Itens prontos no inventário.", LogKind.Good);
     }
 
     void PauseNow(string why, LogKind kind = LogKind.Warn)
     {
         Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
+        RestoreQuickSynth();   // enquanto pausado, o Artisan volta ao normal (você pode craftar à mão)
         CurrentLabel = "Pausado: " + why;
         Note(why + " Resolva e clique em Continuar.", kind);
     }
@@ -143,6 +176,7 @@ public sealed unsafe partial class Runner : IDisposable
     {
         if (!PauseRequested) return false;
         Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
+        RestoreQuickSynth();
         CurrentLabel = "Pausado";
         Note("Pausado. Clique em Continuar para seguir de onde parou.", LogKind.Warn);
         return true;
@@ -231,10 +265,13 @@ public sealed unsafe partial class Runner : IDisposable
                     CraftsDone[key] = step.Crafts; Steps[key] = StepState.Done;
                     NextStep(); wait = now.AddSeconds(0.4); return;
                 }
+                bool quick = EnsureQuickSynth();
+                // o jogo faz no máximo 99 quick synths por vez: pede em partes
+                var ask = quick ? Math.Min(left, MaxQuickSynth) : left;
                 stepBefore = StockTracker.InInventory(step.ItemId);
-                stepAsked = left;
-                if (!ArtisanIpc.Craft(step.RecipeId, left)) { PauseNow($"O Artisan recusou a receita de {name}."); return; }
-                Note($"Artisan: {left}x {name}.");
+                stepAsked = ask;
+                if (!ArtisanIpc.Craft(step.RecipeId, ask)) { PauseNow($"O Artisan recusou a receita de {name}."); return; }
+                Note($"Artisan{(quick ? " (quick synth)" : "")}: {ask}x {name}" + (ask < left ? $" (de {left})." : "."));
                 cT0 = now; cs = CSub.WaitStart; wait = now.AddSeconds(1.5); return;
             }
 
@@ -266,6 +303,8 @@ public sealed unsafe partial class Runner : IDisposable
                     Steps[key] = StepState.Done; stepTries = 0;
                     NextStep(); wait = Ms(1); return;
                 }
+                // saiu tudo o que foi pedido nesta parte (quick synth em lotes de 99): pede a próxima parte
+                if (made >= stepAsked) { cs = CSub.Start; wait = Ms(1); return; }
                 if (stepTries++ < cfg.MaxCraftRetries)
                 {
                     Note($"{name}: saíram {made} de {stepAsked}. Tentando de novo os {left} que faltam.", LogKind.Warn);
@@ -293,8 +332,37 @@ public sealed unsafe partial class Runner : IDisposable
         else LeaveCraftThenBell(true);
     }
 
+    // ---------- quick synth ----------
+    const int MaxQuickSynth = 99;
+    bool? qsPrev;          // valor original do Artisan enquanto o plugin mantém o quick synth ligado
+    bool qsWarned;
+
+    /// <summary>Com a opção ligada, liga o quick synth do Artisan (guardando o valor dele). Retorna se está em quick synth.</summary>
+    bool EnsureQuickSynth()
+    {
+        if (!cfg.QuickSynth) { RestoreQuickSynth(); return false; }
+        if (qsPrev != null) return true;
+        var cur = ArtisanIpc.QuickSynthMode;
+        if (cur != null && ArtisanIpc.SetQuickSynthMode(true)) { qsPrev = cur; return true; }
+        if (!qsWarned)
+        {
+            qsWarned = true;
+            Note("Não consegui ligar o quick synth do Artisan por aqui. Ligue \"Use Quick Synthesis where possible\" no Artisan (Endurance); sem isso ele crafta normal.", LogKind.Warn);
+        }
+        return cur == true;
+    }
+
+    /// <summary>Devolve ao Artisan o valor de quick synth que ele tinha antes.</summary>
+    void RestoreQuickSynth()
+    {
+        if (qsPrev is not { } prev) return;
+        ArtisanIpc.SetQuickSynthMode(prev);
+        qsPrev = null;
+    }
+
     void Finish()
     {
+        RestoreQuickSynth();
         elapsedBefore = Elapsed;
         Phase = Phase.Finished; CurrentLabel = "";
         Note($"Tudo pronto: {Plan!.Batches.Count} etapa(s), {CraftsFinished} craft(s) em {(int)Elapsed.TotalMinutes} min.", LogKind.Good);

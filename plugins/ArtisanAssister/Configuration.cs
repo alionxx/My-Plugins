@@ -38,11 +38,13 @@ public class Configuration : IPluginConfiguration
     public bool UseLiveFreeSlots { get; set; } = true; // conta os espaços livres de agora (senão usa 140)
 
     // comportamento
-    public bool UseStock { get; set; } = true;            // desconta produtos e intermediários que você já tem
+    public bool UseFinalsFromStock { get; set; } = true;        // produtos que você já tem não são craftados de novo
+    public bool UseIntermediatesFromStock { get; set; } = true; // intermediários prontos são retirados em vez de craftados
     public bool DepositLeftovers { get; set; } = true;    // guarda sobras da etapa que a próxima não usa
     public bool DepositCrystalsAtEnd { get; set; } = false;
     public bool UseLifestreamBell { get; set; } = false;  // /li binn quando não há sino por perto
     public int MaxCraftRetries { get; set; } = 1;
+    public bool QuickSynth { get; set; } = false;         // craftar tudo por quick synth (itens saem NQ)
 
     // atrasos
     public bool UseDelays { get; set; } = true;

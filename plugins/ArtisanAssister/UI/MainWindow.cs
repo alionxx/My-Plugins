@@ -47,8 +47,8 @@ public class MainWindow : Window
     string lastSig; DateTime lastChange; bool dirty;
 
     string Signature() =>
-        $"{cfg.CrystalCap}|{cfg.CrystalMargin}|{cfg.ReserveSlots}|{cfg.UseLiveFreeSlots}|{cfg.UseStock}|{cfg.DepositLeftovers}|{cfg.DepositCrystalsAtEnd}|" +
-        $"{cfg.UseLifestreamBell}|{cfg.MaxCraftRetries}|{cfg.UseDelays}|{cfg.DelayMin}|{cfg.DelayMax}|{cfg.AccentColor}|{cfg.BackgroundColor}|" +
+        $"{cfg.CrystalCap}|{cfg.CrystalMargin}|{cfg.ReserveSlots}|{cfg.UseLiveFreeSlots}|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}|{cfg.DepositLeftovers}|{cfg.DepositCrystalsAtEnd}|" +
+        $"{cfg.UseLifestreamBell}|{cfg.MaxCraftRetries}|{cfg.QuickSynth}|{cfg.UseDelays}|{cfg.DelayMin}|{cfg.DelayMax}|{cfg.AccentColor}|{cfg.BackgroundColor}|" +
         $"{cfg.WindowOpacity}|{cfg.UiScale}|{cfg.SidebarMode}|{EntriesSig()}";
 
     string EntriesSig() => string.Join(",", cfg.Entries.Select(e => $"{e.ItemId}:{e.Quantity}:{(int)e.Kind}"));
@@ -282,7 +282,10 @@ public class MainWindow : Window
     }
 
     // ===================== barra lateral =====================
-    bool PlanStale => plan != null && planSig != EntriesSig() && !runner.Running;
+    bool PlanStale => plan != null && planSig != PlanInputsSig() && !runner.Running;
+
+    // o que muda o resultado do cálculo: a lista e os checks de estoque
+    string PlanInputsSig() => $"{EntriesSig()}|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}";
 
     (string? Text, Vector4 Color) NavBadge(Page pg) =>
         pg == Page.List && cfg.Entries.Count > 0 ? (cfg.Entries.Count.ToString(), Theme.TextDim)
@@ -435,6 +438,7 @@ public class MainWindow : Window
         dl.AddText(new Vector2(x, pos.Y + 12 * S), Theme.Text.U32(), Widgets.Ellipsize(txt, tw));
         var total = runner.Plan?.Batches.Count ?? 0;
         var sub = !running ? (runner.DryRun ? "simulação ligada" : !ArtisanIpc.Available ? "Artisan não carregado" : "pronto")
+            : runner.PullMode ? "puxando prontos dos retainers"
             : $"etapa {runner.BatchIndex + 1}/{total} · restam ~{Dur(runner.Remaining())}";
         dl.AddText(new Vector2(x, pos.Y + 32 * S), (runner.DryRun || !ArtisanIpc.Available ? Theme.Warning : Theme.TextMute).U32(), Widgets.Ellipsize(sub, tw));
 
@@ -536,6 +540,8 @@ public class MainWindow : Window
             if (remove != null) cfg.Entries.Remove(remove);
         });
 
+        if (cfg.Entries.Count > 0) Card("##stockList", DrawHaveCard);
+
         var ready = cfg.Entries.Count > 0 && !calculating && !runner.Running;
         if (Widgets.Button("calc", FontAwesomeIcon.LayerGroup, calculating ? "Calculando..." : "Calcular etapas", ButtonKind.Primary, 0,
                 runner.Running ? "Espere a execução atual terminar." : null, !ready))
@@ -545,6 +551,113 @@ public class MainWindow : Window
             if (Widgets.Button("clear", FontAwesomeIcon.Eraser, "Limpar lista", ButtonKind.Ghost) && ImGui.GetIO().KeyCtrl) cfg.Entries.Clear();
         Tip("Segure Ctrl e clique para apagar a lista inteira.");
         if (status != "") { ImGui.PushTextWrapPos(0); Widgets.Dim(status); ImGui.PopTextWrapPos(); }
+    }
+
+    // ---------- quick synth ----------
+    bool? artisanQs; DateTime artisanQsAt;
+
+    // estado do quick synth no Artisan (lido no máximo a cada 2 s: a leitura usa reflexão)
+    bool? ArtisanQs()
+    {
+        if (DateTime.UtcNow - artisanQsAt > TimeSpan.FromSeconds(2))
+        {
+            artisanQsAt = DateTime.UtcNow;
+            artisanQs = ArtisanIpc.Available ? ArtisanIpc.QuickSynthMode : null;
+        }
+        return artisanQs;
+    }
+
+    void QuickSynthToggle(string id)
+    {
+        var q = cfg.QuickSynth;
+        if (Widgets.Toggle(id, "Craftar tudo por quick synth (itens NQ)", ref q,
+                "Muito mais rápido. Bom quando a qualidade não importa (ex.: peças de submarino).\n\n" +
+                "O plugin liga o \"Use Quick Synthesis where possible\" do Artisan durante a execução e devolve como estava no fim " +
+                "(ou ao pausar/parar). Receitas nunca craftadas antes são feitas 1x normal para liberar o quick synth; " +
+                "receitas que o jogo não deixa fazer por quick synth são craftadas normal. Quick synth pode falhar e gastar material " +
+                "se o seu craftsmanship/control estiver baixo para a receita."))
+            cfg.QuickSynth = q;
+        if (!cfg.QuickSynth) return;
+        var st = ArtisanQs();
+        ImGui.Indent(42 * S);
+        if (st == null) Widgets.Muted(ArtisanIpc.Available
+            ? "Não consegui ler o Artisan: ligue \"Use Quick Synthesis where possible\" nele (Endurance)."
+            : "Artisan não carregado.");
+        else Widgets.Muted(st == true ? "Artisan: quick synth ligado." : "Artisan: quick synth desligado (o plugin liga ao craftar).");
+        ImGui.Unindent(42 * S);
+    }
+
+    // ---------- o que já tenho ----------
+    void StockToggles(string id)
+    {
+        var f = cfg.UseFinalsFromStock;
+        if (Widgets.Toggle(id + "fin", "Descontar produtos que já tenho", ref f,
+                "Itens da lista (ou que o workshop pede) que já estão no inventário ou nos retainers não são craftados de novo."))
+            cfg.UseFinalsFromStock = f;
+        var i = cfg.UseIntermediatesFromStock;
+        if (Widgets.Toggle(id + "int", "Usar intermediários que já tenho", ref i,
+                "Sub-componentes prontos são retirados dos retainers no lugar do craft, e os materiais deles deixam de ser pedidos."))
+            cfg.UseIntermediatesFromStock = i;
+    }
+
+    // O que a lista entrega: para projetos do workshop, os itens que as fases pedem; para receitas, o próprio item.
+    Dictionary<uint, long> Deliverables()
+    {
+        var d = new Dictionary<uint, long>();
+        foreach (var e in cfg.Entries)
+        {
+            if (e.Quantity <= 0) continue;
+            if (e.Kind == EntryKind.Workshop)
+                foreach (var (id, amount) in data.WorkshopSupplies(e.ItemId)) d[id] = d.GetValueOrDefault(id) + (long)amount * e.Quantity;
+            else d[e.ItemId] = d.GetValueOrDefault(e.ItemId) + e.Quantity;
+        }
+        return d;
+    }
+
+    // Quanto de cada item prontos dá para ter no inventário: até o que a lista pede, limitado ao que existe.
+    List<(uint Id, long Target, long ToPull)> PullCandidates()
+    {
+        var list = new List<(uint, long, long)>();
+        foreach (var (id, req) in Deliverables())
+        {
+            var inv = StockTracker.InInventory(id);
+            var ret = stock.InRetainers(id);
+            var target = Math.Min(req, inv + ret);
+            if (target > inv) list.Add((id, target, target - inv));
+        }
+        return list;
+    }
+
+    void DrawHaveCard()
+    {
+        var rets = stock.Retainers.Count;
+        CardTitle("O que já tenho", rets == 0
+            ? "Conta inventário + retainers lidos. Nenhum retainer lido ainda: abra cada um no sino uma vez."
+            : $"Conta inventário + {rets} retainer(s) lido(s). Mudou algo? Recalcule as etapas.");
+        using (ImRaii.Disabled(runner.Running)) StockToggles("list");
+
+        ImGui.Dummy(new Vector2(0, 4 * S));
+        var cands = PullCandidates();
+        long units = cands.Sum(c => c.ToPull);
+        int slotsNeeded = cands.Sum(c => (int)((c.ToPull + data.StackSize(c.Id) - 1) / data.StackSize(c.Id)));
+        int free = Plugin.Client.IsLoggedIn ? StockTracker.FreeBagSlots() : 0;
+        var tip = cands.Count == 0
+            ? "Nenhum item pronto da lista nos retainers lidos."
+            : $"Vai ao sino e retira dos retainers os itens prontos que a lista entrega (para projetos do workshop, os itens das fases), até a quantidade pedida.\n\n{cands.Count} item(ns), {units:N0} unidade(s), ~{slotsNeeded} espaço(s); você tem {free} livre(s). Traz o que couber.";
+        if (Widgets.Button("pull", FontAwesomeIcon.Download, "Puxar prontos para o inventário", ButtonKind.Secondary, 0, tip,
+                runner.Running || cands.Count == 0))
+        {
+            runner.StartPull(cands.ToDictionary(c => c.Id, c => c.Target));
+            page = Page.Run;
+        }
+        ImGui.SameLine(0, 10 * S); ImGui.AlignTextToFramePadding();
+        if (cands.Count == 0) Widgets.Muted("nada pronto nos retainers");
+        else Widgets.Muted($"{cands.Count} item(ns) · {Fmt(units)} un. · ~{slotsNeeded} espaços" + (slotsNeeded > free ? " (não cabe tudo)" : ""));
+        if (cands.Count > 0 && ImGui.TreeNodeEx("Ver o que vem##pullList", ImGuiTreeNodeFlags.SpanAvailWidth))
+        {
+            ItemQtyList(cands.ToDictionary(c => c.Id, c => c.ToPull), Theme.Text);
+            ImGui.TreePop();
+        }
     }
 
     void AddEntry(uint id, EntryKind kind, int qty)
@@ -616,13 +729,14 @@ public class MainWindow : Window
         var entries = cfg.Entries.Select(e => new CraftEntry { ItemId = e.ItemId, Quantity = e.Quantity, Kind = e.Kind }).ToList();
         var totals = stock.Totals();
         int slots = SlotBudget(), crystals = CrystalBudget();
-        var sig = EntriesSig();
+        var sig = PlanInputsSig();
+        bool useFinals = cfg.UseFinalsFromStock, useInter = cfg.UseIntermediatesFromStock;
         calculating = true; status = "Calculando...";
         _ = Task.Run(() =>
         {
             try
             {
-                var p = BatchPlanner.Build(entries, data, totals, cfg.UseStock, slots, crystals);
+                var p = BatchPlanner.Build(entries, data, totals, useFinals, useInter, slots, crystals);
                 pendingBox = Tuple.Create(p, sig);   // aplicado no próximo desenho (thread do jogo)
                 status = p.Targets.Count == 0
                     ? "Nada para craftar: você já tem tudo (ou nenhum item tem receita)."
@@ -682,8 +796,15 @@ public class MainWindow : Window
         if (p.AlreadyHave.Count > 0)
             Card("##have", () =>
             {
-                CardTitle("Já prontos", "Você já tem estes produtos; foram descontados.");
+                CardTitle("Produtos já prontos", "Você já tem estes; não serão craftados de novo.");
                 ItemQtyList(p.AlreadyHave, Theme.Success);
+            }, Theme.Success);
+
+        if (p.IntermediatesFromStock.Count > 0)
+            Card("##haveInt", () =>
+            {
+                CardTitle("Intermediários do estoque", "Você já tem estes prontos: entram nas etapas no lugar do craft (e os materiais deles não são pedidos).");
+                ItemQtyList(p.IntermediatesFromStock, Theme.Success);
             }, Theme.Success);
 
         foreach (var b in p.Batches) DrawBatch(b);
@@ -940,6 +1061,7 @@ public class MainWindow : Window
             var dry = runner.DryRun;
             using (ImRaii.Disabled(running))
                 if (Widgets.Toggle("dry", "Simulação (não mexe nos retainers nem crafta)", ref dry, "Percorre as etapas só escrevendo no chat o que faria.")) runner.DryRun = dry;
+            QuickSynthToggle("runQs");
         }, running ? (runner.Paused ? Theme.Warning : Theme.Success) : null);
 
         if (!ImGui.BeginChild("##log", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
@@ -959,6 +1081,7 @@ public class MainWindow : Window
 
     string PhaseText() => runner.Phase switch
     {
+        Phase.Bell when runner.PullMode => "Puxando prontos dos retainers",
         Phase.Bell => runner.FinalSession ? "Guardando tudo nos retainers" : $"Etapa {runner.BatchIndex + 1}: retainers",
         Phase.LeaveCraft => "Saindo do craft",
         Phase.Craft => $"Etapa {runner.BatchIndex + 1}: craftando com o Artisan",
@@ -990,14 +1113,14 @@ public class MainWindow : Window
         Card("##behav", () =>
         {
             CardTitle("Comportamento");
-            var us = cfg.UseStock;
-            if (Widgets.Toggle("stock", "Descontar o que já tenho", ref us, "Produtos prontos não são craftados de novo e intermediários prontos são retirados em vez de craftados.")) cfg.UseStock = us;
+            StockToggles("set");
             var dl = cfg.DepositLeftovers;
             if (Widgets.Toggle("left", "Guardar sobras entre etapas", ref dl, "Materiais e intermediários que a próxima etapa não usa voltam para os retainers (mantém o inventário limpo).")) cfg.DepositLeftovers = dl;
             var dc = cfg.DepositCrystalsAtEnd;
             if (Widgets.Toggle("crys", "Guardar os cristais no fim", ref dc, "Ao terminar tudo, devolve aos retainers os cristais que sobraram.")) cfg.DepositCrystalsAtEnd = dc;
             var lb = cfg.UseLifestreamBell;
             if (Widgets.Toggle("lb", "Ir ao sino com Lifestream (/li binn) se não houver sino perto", ref lb, "Precisa do Lifestream. Desligado: o plugin pausa pedindo para você ficar perto de um sino.")) cfg.UseLifestreamBell = lb;
+            QuickSynthToggle("setQs");
             var rt = cfg.MaxCraftRetries;
             if (Labeled("Novas tentativas se faltar craft", 200 * S, id => ImGui.SliderInt(id, ref rt, 0, 3))) cfg.MaxCraftRetries = rt;
         });
