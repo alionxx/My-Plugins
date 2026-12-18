@@ -24,6 +24,17 @@ public sealed unsafe partial class Runner
         FinalSession = final;
         Phase = Phase.Bell;
         depositIds.Clear(); keep.Clear(); need.Clear();
+        if (PullMode)
+        {
+            // só retirar: a meta é ter no inventário a quantidade pedida de cada item
+            foreach (var (id, q) in pullTargets) need[id] = q;
+            if (!AnyNeed()) { EndPull(); return; }
+            Note($"Puxando {need.Count(kv => NeedLeft(kv.Key) > 0)} item(ns) dos retainers para o inventário.");
+            ri = 0; rTries = 0; rs = RSub.Start;
+            CurrentLabel = "Indo ao sino de retainer";
+            wait = Ms(0.5);
+            return;
+        }
         if (!final)
             foreach (var (id, q) in CurrentBatch.Materials) { keep[id] = q; need[id] = q; }
 
@@ -240,6 +251,15 @@ public sealed unsafe partial class Runner
             {
                 var list = Game.ReadyAddon("RetainerList");
                 if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
+                if (PullMode)
+                {
+                    // puxar prontos: traz o que couber e termina (o que não coube só é avisado)
+                    var left = need.Keys.Where(id => NeedLeft(id) > 0).ToList();
+                    if (left.Count > 0)
+                        Note($"Não couberam ou não estavam nos retainers: {string.Join(", ", left.Take(6).Select(id => $"{NeedLeft(id):N0}x {data.Name(id)}"))}{(left.Count > 6 ? "..." : "")}.", LogKind.Warn);
+                    EndPull();
+                    break;
+                }
                 if (SafePoint()) return;
                 var missing = need.Keys.Where(id => NeedLeft(id) > 0).ToList();
                 if (missing.Count > 0)
@@ -427,6 +447,7 @@ public sealed unsafe partial class Runner
     {
         foreach (var id in depositIds) if (DepositLeft(id) > 0) Note($"guardaria {DepositLeft(id):N0}x {data.Name(id)}.");
         foreach (var id in need.Keys) if (NeedLeft(id) > 0) Note($"retiraria {NeedLeft(id):N0}x {data.Name(id)}.");
-        if (FinalSession) Finish(); else BeginCraft();
+        if (PullMode) EndPull();
+        else if (FinalSession) Finish(); else BeginCraft();
     }
 }

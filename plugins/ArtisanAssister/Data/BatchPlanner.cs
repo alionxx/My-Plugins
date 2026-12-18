@@ -11,6 +11,8 @@ public sealed class Batch
     public Dictionary<uint, long> Outputs { get; } = new();
     /// <summary>Materiais que precisam estar no inventário antes de craftar (inclui cristais e intermediários prontos).</summary>
     public Dictionary<uint, long> Materials { get; } = new();
+    /// <summary>Intermediários já prontos (do estoque) que entram nesta etapa em vez de serem craftados.</summary>
+    public Dictionary<uint, long> FromStock { get; } = new();
     /// <summary>Receitas na ordem de execução (as mais básicas primeiro).</summary>
     public List<CraftStep> Crafts { get; } = new();
     /// <summary>Pico estimado de espaços ocupados no inventário durante a etapa.</summary>
@@ -28,6 +30,8 @@ public sealed class BatchPlan
     public Dictionary<uint, long> Targets { get; } = new();
     /// <summary>Produtos que você já tinha (descontados).</summary>
     public Dictionary<uint, long> AlreadyHave { get; } = new();
+    /// <summary>Intermediários prontos usados em vez de craftar (soma das etapas).</summary>
+    public Dictionary<uint, long> IntermediatesFromStock { get; } = new();
     /// <summary>Itens do workshop que não têm receita (precisam ser comprados/coletados à parte).</summary>
     public Dictionary<uint, long> NotCraftable { get; } = new();
     /// <summary>Materiais base que faltam no inventário + retainers lidos.</summary>
@@ -51,10 +55,11 @@ public static class BatchPlanner
     const int MaxDepth = 30;
 
     public static BatchPlan Build(IReadOnlyList<CraftEntry> entries, GameData data, Dictionary<uint, long> stock,
-                                  bool useStock, int slotBudget, int crystalBudget)
+                                  bool useFinals, bool useIntermediates, int slotBudget, int crystalBudget)
     {
         var plan = new BatchPlan { SlotBudget = slotBudget, CrystalBudget = crystalBudget };
-        var pool = useStock ? new Dictionary<uint, long>(stock) : new Dictionary<uint, long>();
+        // o que você já tem (inventário + retainers lidos); cada unidade só é usada uma vez
+        var pool = new Dictionary<uint, long>(stock);
 
         // 1) produtos -> receitas craftáveis (projetos do workshop viram os itens que as fases pedem)
         var wanted = new Dictionary<uint, long>();
@@ -76,11 +81,13 @@ public static class BatchPlanner
         // 2) desconta produtos que você já tem
         foreach (var (id, q) in wanted)
         {
-            var have = Math.Min(q, pool.GetValueOrDefault(id));
+            var have = useFinals ? Math.Min(q, pool.GetValueOrDefault(id)) : 0;
             if (have > 0) { plan.AlreadyHave[id] = have; pool[id] -= have; }
             if (q - have > 0) plan.Targets[id] = q - have;
         }
         if (plan.Targets.Count == 0) return plan;
+        // sem "usar intermediários": nada do estoque entra na árvore, tudo é craftado do zero
+        if (!useIntermediates) pool = new Dictionary<uint, long>();
 
         // 3) menor número de etapas que cabe nos limites
         var targets = plan.Targets.OrderBy(kv => kv.Key).ToList();
@@ -110,8 +117,12 @@ public static class BatchPlanner
 
         // 4) totais e o que falta no estoque
         foreach (var b in plan.Batches)
+        {
             foreach (var (id, q) in b.Materials)
                 plan.TotalMaterials[id] = plan.TotalMaterials.GetValueOrDefault(id) + q;
+            foreach (var (id, q) in b.FromStock)
+                plan.IntermediatesFromStock[id] = plan.IntermediatesFromStock.GetValueOrDefault(id) + q;
+        }
         foreach (var (id, q) in plan.TotalMaterials)
         {
             if (data.Craftable(id)) continue;      // intermediários tirados do estoque já foram conferidos
@@ -180,7 +191,12 @@ public static class BatchPlanner
             {
                 // intermediário que você já tem: retira do retainer em vez de craftar
                 var take = Math.Min(need, pool.GetValueOrDefault(id));
-                if (take > 0) { pool[id] -= take; b.Materials[id] = b.Materials.GetValueOrDefault(id) + take; need -= take; }
+                if (take > 0)
+                {
+                    pool[id] -= take; need -= take;
+                    b.Materials[id] = b.Materials.GetValueOrDefault(id) + take;
+                    b.FromStock[id] = b.FromStock.GetValueOrDefault(id) + take;
+                }
                 if (need <= 0) continue;
             }
             var y = data.Yield(id);
