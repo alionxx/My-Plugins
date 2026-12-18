@@ -1,0 +1,77 @@
+using CraftPlanner.Data;
+using CraftPlanner.Windows;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
+using Dalamud.IoC;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace CraftPlanner;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
+    [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
+    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
+    [PluginService] internal static IClientState ClientState { get; private set; } = null!;
+    [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
+    [PluginService] internal static IFramework Framework { get; private set; } = null!;
+    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
+    [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+
+    private static readonly string[] Commands = { "/craftplanner", "/cplan" };
+
+    public Configuration Configuration { get; }
+    public GameData GameData { get; }
+    public InventoryTracker Inventory { get; }
+
+    public readonly WindowSystem WindowSystem = new("CraftPlanner");
+    public MainWindow MainWindow { get; }
+    public AddItemWindow AddItemWindow { get; }
+
+    public Plugin()
+    {
+        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        if (Configuration.Lists.Count == 0)
+            Configuration.Lists.Add(new CraftList { Name = "Minha lista" });
+
+        GameData = new GameData();
+        Inventory = new InventoryTracker(Configuration);
+
+        MainWindow = new MainWindow(this);
+        AddItemWindow = new AddItemWindow(this);
+        WindowSystem.AddWindow(MainWindow);
+        WindowSystem.AddWindow(AddItemWindow);
+
+        foreach (var cmd in Commands)
+        {
+            CommandManager.AddHandler(cmd, new CommandInfo(OnCommand)
+            {
+                HelpMessage = "Abre o Craft Planner.",
+            });
+        }
+
+        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+        PluginInterface.UiBuilder.OpenMainUi += ToggleMain;
+        PluginInterface.UiBuilder.OpenConfigUi += ToggleMain;
+    }
+
+    public void Dispose()
+    {
+        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
+        PluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
+        PluginInterface.UiBuilder.OpenConfigUi -= ToggleMain;
+
+        foreach (var cmd in Commands)
+            CommandManager.RemoveHandler(cmd);
+
+        WindowSystem.RemoveAllWindows();
+        MainWindow.Dispose();
+        AddItemWindow.Dispose();
+        Inventory.Dispose();
+    }
+
+    private void OnCommand(string command, string args) => ToggleMain();
+
+    private void ToggleMain() => MainWindow.Toggle();
+}
