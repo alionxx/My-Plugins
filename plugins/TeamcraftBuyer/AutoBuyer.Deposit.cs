@@ -1,0 +1,206 @@
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+namespace TeamcraftBuyer;
+
+// Depósito de cristais: "/li binn" (pousada do mundo de origem + sino), abre cada retainer,
+// "Entrust or withdraw items" e move a pilha de cada cristal da rota para o retainer que tiver espaço.
+public unsafe partial class AutoBuyer
+{
+    enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, CloseInv, Quit, Finish }
+
+    DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;
+    DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
+    HashSet<uint> dIds = new();
+
+    void StartDeposit(uint trigger, int have)
+    {
+        dTrigger = trigger; dTriggerHave = have;
+        dIds = Progress.Keys.Where(CrystalTracker.IsCrystal).ToHashSet();
+        CloseMb();
+        ri = 0; dTries = 0; ds = DSub.Start; State = Step.Deposit;
+        resuming = true;              // depois do depósito, retoma a etapa em que estava
+        wait = Ms(1);
+    }
+
+    void DepositFail(string why)
+    {
+        Plugin.Chat.PrintError($"[TCBuy] Depósito nos retainers: {why}. Parando (use Continuar depois de resolver).");
+        // fica pausado em vez de parar: o usuário resolve e continua de onde estava
+        Paused = true; pausedAt = DateTime.UtcNow; CurrentLabel = "Pausado: depósito falhou";
+    }
+
+    static AtkUnitBase* RetainerInventoryAddon() =>
+        Game.ReadyAddon("InventoryRetainerLarge") is var a && a != null ? a : Game.ReadyAddon("InventoryRetainer");
+
+    static (int Slot, int Qty) SlotOf(InventoryType type, uint id)
+    {
+        var c = InventoryManager.Instance()->GetInventoryContainer(type);
+        if (c == null || !c->IsLoaded) return (-1, 0);
+        for (int i = 0; i < c->Size; i++)
+        {
+            var s = c->GetInventorySlot(i);
+            if (s != null && s->ItemId == id) return (i, s->Quantity);
+        }
+        return (-1, 0);
+    }
+
+    bool NothingLeftToDeposit => dIds.All(id => crystals.LiveInventory(id) == 0);
+
+    void DepositTick(DateTime now)
+    {
+        if (Game.Me == null || Game.Busy) { wait = now.AddSeconds(1); return; }
+        switch (ds)
+        {
+            case DSub.Start:
+            {
+                CurrentLabel = "Indo ao sino de retainer (pousada do mundo de origem)";
+                var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
+                if (bell != null && Game.Dist(bell.Position) < 4.5f) { ds = DSub.Interact; break; }
+                cmd("/li binn");
+                dT0 = now; ds = DSub.WaitBell; wait = now.AddSeconds(4); break;
+            }
+
+            case DSub.WaitBell:
+            {
+                var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
+                if (bell != null && Game.Dist(bell.Position) < 4.5f && !Game.LifestreamBusy) { knownWorld = ""; ds = DSub.Interact; wait = now.AddSeconds(1); break; }
+                if (!Game.LifestreamBusy && now - dT0 > TimeSpan.FromSeconds(30))
+                {
+                    if (++dTries >= 3) { DepositFail("não cheguei ao sino (o Lifestream /li binn não terminou)"); return; }
+                    cmd("/li binn"); dT0 = now;
+                }
+                if (now - dT0 > TimeSpan.FromSeconds(420)) { DepositFail("tempo esgotado indo ao sino"); return; }
+                wait = now.AddSeconds(1); break;
+            }
+
+            case DSub.Interact:
+            {
+                var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
+                if (bell == null) { ds = DSub.Start; break; }
+                Game.Interact(bell);
+                dT0 = now; ds = DSub.WaitList; wait = now.AddSeconds(1); break;
+            }
+
+            case DSub.WaitList:
+                if (Game.ReadyAddon("RetainerList") != null) { ds = DSub.Pick; wait = Ms(0.5, SearchDelay); break; }
+                if (now - dT0 > TimeSpan.FromSeconds(10))
+                {
+                    if (++dTries >= 4) { DepositFail("a lista de retainers não abriu"); return; }
+                    ds = DSub.Interact;
+                }
+                wait = now.AddSeconds(0.5); break;
+
+            case DSub.Pick:
+            {
+                var list = Game.ReadyAddon("RetainerList");
+                if (list == null) { ds = DSub.Interact; break; }
+                var rm = RetainerManager.Instance();
+                int count = rm == null ? 0 : (int)rm->GetRetainerCount();
+                if (NothingLeftToDeposit || ri >= count) { ds = DSub.Finish; break; }
+                CurrentLabel = $"Depositando cristais: retainer {ri + 1}/{count}";
+                dFull.Clear();
+                Game.Fire(list, true, 2, ri);
+                dT0 = now; ds = DSub.WaitMenu; wait = now.AddSeconds(1); break;
+            }
+
+            case DSub.WaitMenu:
+            {
+                var talk = Game.ReadyAddon("Talk");
+                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.5); break; }
+                var menu = Game.ReadyAddon("SelectString");
+                if (menu != null)
+                {
+                    var entries = Game.MenuEntries(menu, false);
+                    int idx = entries.FindIndex(e => e.Contains("Entrust or withdraw items", StringComparison.OrdinalIgnoreCase));
+                    if (idx < 0) idx = 0;
+                    Game.Fire(menu, true, idx);
+                    dT0 = now; ds = DSub.WaitInv; wait = now.AddSeconds(1.2); break;
+                }
+                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail("o menu do retainer não abriu"); return; }
+                wait = now.AddSeconds(0.4); break;
+            }
+
+            case DSub.WaitInv:
+                if (RetainerInventoryAddon() != null)
+                {
+                    var c = InventoryManager.Instance()->GetInventoryContainer(InventoryType.RetainerCrystals);
+                    if (c != null && c->IsLoaded) { ds = DSub.Move; wait = Ms(0.6, BuyDelay); break; }
+                }
+                if (now - dT0 > TimeSpan.FromSeconds(12)) { DepositFail("o inventário do retainer não abriu"); return; }
+                wait = now.AddSeconds(0.4); break;
+
+            case DSub.Move:
+            {
+                foreach (var id in dIds)
+                {
+                    if (dFull.Contains(id)) continue;
+                    var (src, qty) = SlotOf(InventoryType.Crystals, id);
+                    if (src < 0 || qty <= 0) continue;
+                    var (dst, ret) = SlotOf(InventoryType.RetainerCrystals, id);
+                    if (ret + qty > CrystalCap) { dFull.Add(id); continue; }      // não cabe neste retainer: tenta o próximo
+                    if (dst < 0) dst = src;                                       // slot fixo por tipo de cristal
+                    if (DryRun)
+                    {
+                        Plugin.Chat.Print($"[TCBuy][SIMULAÇÃO] depositaria {qty:N0}x {CrystalTracker.NameOf(id)}.");
+                        dFull.Add(id); continue;
+                    }
+                    dMoving = id; dBefore = qty;
+                    InventoryManager.Instance()->MoveItemSlot(InventoryType.Crystals, (ushort)src, InventoryType.RetainerCrystals, (ushort)dst, true);
+                    dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); return;
+                }
+                ds = DSub.CloseInv; wait = Ms(0.5, SearchDelay); break;
+            }
+
+            case DSub.WaitMove:
+            {
+                var (_, qty) = SlotOf(InventoryType.Crystals, dMoving);
+                if (qty < dBefore)
+                {
+                    Plugin.Chat.Print($"[TCBuy] Depositados {dBefore - qty:N0}x {CrystalTracker.NameOf(dMoving)}.");
+                    ds = DSub.Move; wait = Ms(0.4, BuyDelay); break;
+                }
+                if (now - dT0 > TimeSpan.FromSeconds(5)) { dFull.Add(dMoving); ds = DSub.Move; break; }
+                wait = now.AddSeconds(0.3); break;
+            }
+
+            case DSub.CloseInv:
+            {
+                var inv = RetainerInventoryAddon();
+                if (inv != null) { inv->Close(true); wait = now.AddSeconds(0.8); break; }
+                dT0 = now; ds = DSub.Quit; break;
+            }
+
+            case DSub.Quit:
+            {
+                if (Game.ReadyAddon("RetainerList") != null) { ri++; ds = DSub.Pick; wait = Ms(0.5, SearchDelay); break; }
+                var talk = Game.ReadyAddon("Talk");
+                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.5); break; }
+                var menu = Game.ReadyAddon("SelectString");
+                if (menu != null)
+                {
+                    var entries = Game.MenuEntries(menu, false);
+                    int idx = entries.FindIndex(e => e.StartsWith("Quit", StringComparison.OrdinalIgnoreCase));
+                    Game.Fire(menu, true, idx >= 0 ? idx : Math.Max(0, entries.Count - 1));
+                    wait = now.AddSeconds(0.8); break;
+                }
+                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail("não consegui sair do menu do retainer"); return; }
+                wait = now.AddSeconds(0.4); break;
+            }
+
+            case DSub.Finish:
+            {
+                var list = Game.ReadyAddon("RetainerList");
+                if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
+                int have = crystals.LiveInventory(dTrigger);
+                if (have >= dTriggerHave && dTriggerHave > 0 && !DryRun)
+                { DepositFail($"os retainers não têm espaço para {CrystalTracker.NameOf(dTrigger)}"); return; }
+                Deposits++;
+                Plugin.Chat.Print("[TCBuy] Depósito concluído. Voltando à rota.");
+                CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
+                State = route.Count > 0 && w < route.Count ? Step.Travel : Step.Idle;
+                if (State == Step.Idle) AfterRoute();
+                wait = Ms(1, WorldDelay); break;
+            }
+        }
+    }
+}
