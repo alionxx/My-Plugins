@@ -1,11 +1,11 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
     <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
-    <Version>0.1.0.0</Version>
+    <Version>0.2.0.0</Version>
     <Name>Teamcraft Buyer</Name>
     <Punchline>Rota de compras mais barata via Universalis + Lifestream.</Punchline>
-    <Description>Lê uma lista do Teamcraft, calcula os mundos mais baratos (inclui cross-DC) e viaja com o Lifestream. Comando: /tcbuy.</Description>
-    <Tags>marketboard;crafting</Tags>
+    <Description>Lê uma lista do Teamcraft, calcula a rota mais barata entre Market Board (inclui cross-DC, via Universalis) e vendedores NPC, viaja com o Lifestream e compra. Pausa e continua de onde parou, re-checa itens pulados no fim e tem uma aba de cristais que deposita nos retainers ao chegar no limite de 9.999. Comando: /tcbuy.</Description>
+    <Tags>marketboard;crafting;crystals;retainer</Tags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 </Project>

@@ -8,7 +8,6 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Network.Structures;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
@@ -24,26 +23,33 @@ public class DelayRange
     }
 }
 
-public unsafe class AutoBuyer : IDisposable
+public unsafe partial class AutoBuyer : IDisposable
 {
     enum Sub { Type, PickRow, WaitResult, WaitOffers, Decide, Click }
     // Extra = gasto extra ja realizado neste item (so o excesso por comprar pilhas inteiras)
-    public sealed class Prog { public uint Id; public string Name = ""; public int Need, Bought; public long Spent, Ref, Extra; public bool Skipped; }
+    public sealed class Prog
+    {
+        public uint Id; public string Name = ""; public int Need, Bought; public long Spent, Ref, Extra;
+        public bool Skipped, Vendor;
+    }
     record Goal(Need Item, int Units, long MaxPrice);
     record Live(long Price, int Qty, int Order);
 
-    readonly IAddonLifecycle life; readonly IMarketBoard mb; readonly IFramework fw;
-    readonly IClientState cs; readonly IChatGui chat; readonly IObjectTable objs;
-    readonly ITargetManager targets; readonly Action<string> cmd;
+    readonly Action<string> cmd;
+    readonly CrystalTracker crystals;
 
     // ---- configuracao (definida pela UI) ----
     public Step State = Step.Idle;
-    public bool DryRun = true;
+    public RunKind Kind = RunKind.Items;
+    public bool DryRun;                         // simulacao: desligada por padrao
     public float Tolerance = 1.15f;
     public int MaxGilPerItem = 500_000;
     public long MaxOverspend = 5_000;
+    public int MaxReplans = 3;
+    public int CrystalCap = 9999, CrystalMargin;
     public string HomeDc = "", HomeWorld = "", Scope = "";
     public bool Cross; public long WorldPenalty = 20_000, DcPenalty = 200_000;
+    public bool LogCallbacks;                   // diagnostico: grava callbacks.txt na Area de Trabalho
 
     // atrasos aleatorios definidos pelo usuario (ms)
     public bool UseDelays = true;
@@ -54,13 +60,21 @@ public unsafe class AutoBuyer : IDisposable
     DateTime Ms(double sec, DelayRange? r = null) => DateTime.UtcNow.AddSeconds(sec).AddMilliseconds(r == null ? 0 : Roll(r));
     double AvgDelay(DelayRange r) => UseDelays ? (r.MinMs + r.MaxMs) / 2000.0 : 0;
 
+    // ---- pausa ----
+    public bool Paused { get; private set; }
+    public bool PauseRequested { get; private set; }
+    DateTime pausedAt;
+
     // ---- estado exposto a UI ----
     public readonly Dictionary<uint, Prog> Progress = new();
     public readonly Dictionary<(string World, uint Item), ItemStatus> StopStatus = new();
     public readonly Dictionary<(string World, uint Item), List<(int Qty, long Price)>> BoughtOffers = new();
+    public readonly Dictionary<uint, ItemStatus> VendorStatus = new();
     public string CurrentLabel = "", Summary = "";
+    public int Deposits;                                       // depositos feitos nesta execucao
     public IReadOnlyList<RouteStop> CurrentRoute => route;
-    public string CurrentWorldName => State != Step.Idle && w < route.Count ? route[w].World : "";
+    public IReadOnlyList<VendorBuy> CurrentVendors => vendors;
+    public string CurrentWorldName => State != Step.Idle && State != Step.Vendor && w < route.Count ? route[w].World : "";
     // oferta (pilha) que esta sendo comprada neste instante
     public (uint Item, string World, int Qty, long Price)? CurrentBuy =>
         intended != null && State != Step.Idle && goals.Count > gi && w < route.Count
@@ -70,23 +84,29 @@ public unsafe class AutoBuyer : IDisposable
     public DateTime? StartedAt; public int ClicksTotal, ClicksDone;
     double avgCycle, avgSetup, avgMoveSame, avgMoveDc; int nCycle, nSetup, nMoveSame, nMoveDc;
     DateTime goalT0, moveT0, lastClickT; bool goalClicked, stopReached; int chunkClicks;
+    TimeSpan pausedTotal;
     static void Upd(ref double avg, ref int n, double v) { avg = n == 0 ? v : avg * 0.6 + v * 0.4; n++; }
 
-    public TimeSpan Elapsed => StartedAt.HasValue ? DateTime.UtcNow - StartedAt.Value : TimeSpan.Zero;
+    public TimeSpan Elapsed => StartedAt.HasValue
+        ? DateTime.UtcNow - StartedAt.Value - pausedTotal - (Paused ? DateTime.UtcNow - pausedAt : TimeSpan.Zero)
+        : TimeSpan.Zero;
 
     // Estimativa do que falta: tempo por compra (clique+confirmacao+espera), por item (pesquisa+escolha)
     // e por viagem (viajar + andar ate o balcao). Usa a media REAL medida na execucao; antes disso, valores padrao + seus atrasos.
     public TimeSpan Remaining()
     {
-        if (State == Step.Idle || route.Count == 0) return TimeSpan.Zero;
+        if (State == Step.Idle) return TimeSpan.Zero;
         double cycle = nCycle > 0 ? avgCycle : 2 * AvgDelay(BuyDelay) + 4.0;
         double setup = nSetup > 0 ? avgSetup : 2 * AvgDelay(SearchDelay) + 7.0;
         double moveSame = nMoveSame > 0 ? avgMoveSame : AvgDelay(WorldDelay) + 40;
         double moveDc = nMoveDc > 0 ? avgMoveDc : AvgDelay(WorldDelay) + 140;
         double t = 0;
+        // vendedores que faltam: ~70s cada (teleporte + caminhada + loja)
+        if (State == Step.Vendor) t += Math.Max(0, vendors.Count - vi) * 70;
+        else if (vi < vendors.Count) t += (vendors.Count - vi) * 70;
         for (int s = w; s < route.Count && s >= 0; s++)
         {
-            var stop = route[s]; bool cur = s == w;
+            var stop = route[s]; bool cur = s == w && State != Step.Vendor;
             if (!cur || !stopReached) t += stop.Dc == HomeDc ? moveSame : moveDc;
             var groups = stop.Buys.GroupBy(b => b.Item.Id).ToList();
             for (int k = 0; k < groups.Count; k++)
@@ -102,8 +122,11 @@ public unsafe class AutoBuyer : IDisposable
                 t += clicks * cycle;
             }
         }
+        // depositos previstos que ainda faltam: ~3 min cada (ida ao sino + retainers + volta)
+        t += Math.Max(0, PlannedDeposits - Deposits) * 180;
         return TimeSpan.FromSeconds(t);
     }
+    public int PlannedDeposits;
 
     List<RouteStop> route = new(); List<Goal> goals = new();
     int w, gi, replans;
@@ -111,6 +134,7 @@ public unsafe class AutoBuyer : IDisposable
     int chunkBought, closeTries;
     long chunkSpent, chunkIdeal = -1;     // gasto real da etapa e custo ideal (sem excesso de pilhas)
     Task<PlanResult>? replanTask;
+    bool resuming;                        // voltando de pausa/deposito: mantem o progresso da etapa atual
 
     // ---- viagem ("/li <mundo> mb") ----
     string originWorld = "";                // mundo em que estavamos ao enviar o comando
@@ -131,39 +155,42 @@ public unsafe class AutoBuyer : IDisposable
     delegate byte FireCbDelegate(AtkUnitBase* addon, uint count, AtkValue* values, byte close);
     Hook<FireCbDelegate>? fireHook;
 
-    public AutoBuyer(IAddonLifecycle l, IMarketBoard m, IFramework f, IClientState c,
-                     IChatGui ch, IObjectTable o, ITargetManager tg, IGameInteropProvider hooks,
-                     Action<string> command)
+    public AutoBuyer(Action<string> command, CrystalTracker crystalTracker)
     {
-        life = l; mb = m; fw = f; cs = c; chat = ch; objs = o; targets = tg; cmd = command;
-        life.RegisterListener(AddonEvent.PostSetup, "ItemSearch", (_, a) => searchAddon = (AtkUnitBase*)a.Addon.Address);
-        life.RegisterListener(AddonEvent.PreFinalize, "ItemSearch", (_, _) => searchAddon = null);
+        cmd = command; crystals = crystalTracker;
+        var life = Plugin.Life;
+        life.RegisterListener(AddonEvent.PostSetup, "ItemSearch", OnSearchOpen);
+        life.RegisterListener(AddonEvent.PreFinalize, "ItemSearch", OnSearchClose);
         life.RegisterListener(AddonEvent.PostSetup, "ItemSearchResult", OnResultOpen);
-        life.RegisterListener(AddonEvent.PreFinalize, "ItemSearchResult", (_, _) => { resultAddon = null; resultItemId = 0; });
+        life.RegisterListener(AddonEvent.PreFinalize, "ItemSearchResult", OnResultClose);
         life.RegisterListener(AddonEvent.PostSetup, "SelectYesno", OnYesNo);
-        life.RegisterListener(AddonEvent.PreFinalize, "SelectYesno", (_, _) => yesAddon = null);
+        life.RegisterListener(AddonEvent.PreFinalize, "SelectYesno", OnYesNoClose);
         life.RegisterListener(AddonEvent.PostSetup, "InputNumeric", OnNumeric);
 
         try
         {
-            fireHook = hooks.HookFromAddress<FireCbDelegate>(AtkUnitBase.Addresses.FireCallback.Value, FireDetour);
+            fireHook = Plugin.Hooks.HookFromAddress<FireCbDelegate>(AtkUnitBase.Addresses.FireCallback.Value, FireDetour);
             fireHook.Enable();
         }
-        catch (Exception e) { chat.PrintError("[TCBuy] Hook do FireCallback falhou: " + e.Message); }
+        catch (Exception e) { Plugin.Log.Warning("[TCBuy] Hook do FireCallback falhou: " + e.Message); }
 
-        mb.ItemPurchased += OnPurchased;
-        mb.OfferingsReceived += OnOfferings;
-        fw.Update += Tick;
+        Plugin.Mb.ItemPurchased += OnPurchased;
+        Plugin.Mb.OfferingsReceived += OnOfferings;
+        Plugin.Fw.Update += Tick;
     }
 
-    // log de callbacks (diagnostico)
+    void OnSearchOpen(AddonEvent t, AddonArgs a) => searchAddon = (AtkUnitBase*)a.Addon.Address;
+    void OnSearchClose(AddonEvent t, AddonArgs a) => searchAddon = null;
+    void OnResultClose(AddonEvent t, AddonArgs a) { resultAddon = null; resultItemId = 0; }
+    void OnYesNoClose(AddonEvent t, AddonArgs a) => yesAddon = null;
+
+    // log de callbacks (diagnostico, desligado por padrao)
     byte FireDetour(AtkUnitBase* addon, uint count, AtkValue* values, byte close)
     {
-        try
-        {
-            var name = addon->NameString;
-            if (name is "ItemSearch" or "ItemSearchResult" or "SelectYesno" or "InputNumeric")
+        if (LogCallbacks)
+            try
             {
+                var name = addon->NameString;
                 var sb = new StringBuilder();
                 sb.Append($"{DateTime.Now:HH:mm:ss.fff} FireCallback addon={name} count={count} close={close} :");
                 for (uint k = 0; k < count && k < 16; k++)
@@ -179,10 +206,9 @@ public unsafe class AutoBuyer : IDisposable
                     };
                     sb.Append($" [{k}]{v.Type}={s}");
                 }
-                File.AppendAllText(Desk("callbacks.txt"), sb.AppendLine().ToString());
+                File.AppendAllText(Desk("tcbuy-callbacks.txt"), sb.AppendLine().ToString());
             }
-        }
-        catch { }
+            catch { }
         return fireHook!.Original(addon, count, values, close);
     }
 
@@ -225,34 +251,90 @@ public unsafe class AutoBuyer : IDisposable
     }
 
     // diagnostico da viagem (aparece no chat)
-    void Trip(string msg) => chat.Print("[TCBuy][viagem] " + msg);
+    void Trip(string msg) => Plugin.Chat.Print("[TCBuy][viagem] " + msg);
 
     // ---------- controle ----------
-    public void Start(PlanResult plan, List<Need> needs)
+    public void Start(PlanResult plan, List<Need> needs, RunKind kind)
     {
+        Kind = kind;
         route = plan.Stops; replans = 0; replanTask = null; Summary = ""; closeTries = 0;
-        yesAddon = null; yesAt = default; knownWorld = "";
-        Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear();
+        yesAddon = null; yesAt = default; knownWorld = ""; Paused = PauseRequested = false; pausedTotal = TimeSpan.Zero;
+        resuming = false; Deposits = 0; PlannedDeposits = plan.Deposits.Count;
+        Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear();
         foreach (var n in needs.GroupBy(x => x.Id))
             Progress[n.Key] = new Prog
             {
                 Id = n.Key, Name = n.First().Name, Need = n.Sum(x => x.Qty),
                 Ref = plan.Ref.GetValueOrDefault(n.Key),
-                Skipped = plan.Skipped.Any(s => s.Item.Id == n.Key)
+                Skipped = plan.Skipped.Any(s => s.Item.Id == n.Key),
+                Vendor = plan.Vendor.Any(v => v.Item.Id == n.Key)
             };
         foreach (var s in route) foreach (var b in s.Buys) StopStatus[(s.World, b.Item.Id)] = ItemStatus.Pending;
-        ClicksTotal = route.Sum(s => s.Buys.Count); ClicksDone = 0;
+        vendors = plan.Vendor.OrderBy(v => v.Vendor.Territory).ThenBy(v => v.Vendor.NpcId).ToList();
+        foreach (var v in vendors) VendorStatus[v.Item.Id] = ItemStatus.Pending;
+        ClicksTotal = route.Sum(s => s.Buys.Count) + vendors.Sum(v => (v.Item.Qty + 98) / 99); ClicksDone = 0;
         StartedAt = DateTime.UtcNow; moveT0 = DateTime.UtcNow;
-        w = 0; BeginStop(); State = Step.Travel; wait = default;
+        w = 0; vi = 0; wait = default;
+        if (route.Count > 0) BeginStop();
+        if (vendors.Count > 0) { State = Step.Vendor; vs = VSub.Start; }
+        else if (route.Count > 0) State = Step.Travel;
+        else AfterRoute();
     }
 
-    public void Stop() { State = Step.Idle; replanTask = null; yesAddon = null; yesAt = default; sentTravel = false; }
+    public void Stop()
+    {
+        if (State is Step.Vendor or Step.Deposit) cmd("/vnav stop");
+        State = Step.Idle; replanTask = null; yesAddon = null; yesAt = default; sentTravel = false;
+        Paused = PauseRequested = false; CurrentLabel = "";
+    }
+
+    // Pausa no proximo ponto seguro (nunca no meio de um clique de compra ou de uma confirmacao).
+    public void Pause()
+    {
+        if (State == Step.Idle || Paused) return;
+        PauseRequested = true;
+        Plugin.Chat.Print("[TCBuy] Pausando no próximo ponto seguro...");
+    }
+
+    public void Resume()
+    {
+        if (State == Step.Idle) return;
+        if (PauseRequested && !Paused) { PauseRequested = false; Plugin.Chat.Print("[TCBuy] Pausa cancelada."); return; }
+        if (!Paused) return;
+        Paused = false; PauseRequested = false;
+        pausedTotal += DateTime.UtcNow - pausedAt;
+        var now = DateTime.UtcNow;
+        // o jogador pode ter se mexido ou trocado de mundo durante a pausa: retoma a partir de um estado conhecido
+        var cw = CurrentWorld();
+        if (cw != null && cw != knownWorld) knownWorld = "";
+        switch (State)
+        {
+            case Step.Vendor: vs = VSub.Start; break;           // refaz o caminho até o vendedor (pula o que ja foi feito)
+            case Step.Deposit: ds = DSub.Start; break;          // volta ao sino
+            case Step.Replan: break;
+            default:
+                resuming = State is Step.Buying or Step.Confirm or Step.Search;
+                closeTries = 0; State = Step.Travel; break;     // confere o mundo e volta ao Market Board
+        }
+        searchStart = default; cmdSentAt = now; subStart = now; wait = now.AddSeconds(0.5);
+        Plugin.Chat.Print("[TCBuy] Continuando de onde parou.");
+    }
+
+    bool AtSafePoint => State switch
+    {
+        Step.Confirm => false,
+        Step.Buying => sub != Sub.Click,
+        Step.Vendor => vs != VSub.WaitBuy,
+        Step.Deposit => ds != DSub.WaitMove,
+        _ => true
+    };
 
     void Finish(string msg)
     {
         var el = Elapsed;
         Summary = msg + $" Tempo total: {(el.TotalHours >= 1 ? $"{(int)el.TotalHours} h {el.Minutes:00} min" : $"{(int)el.TotalMinutes} min {el.Seconds:00} s")}.";
-        chat.Print("[TCBuy] " + Summary); State = Step.Idle; CurrentLabel = ""; sentTravel = false;
+        Plugin.Chat.Print("[TCBuy] " + Summary); State = Step.Idle; CurrentLabel = ""; sentTravel = false;
+        Paused = PauseRequested = false;
         CloseMb();   // nao deixa o Market Board aberto ao terminar
     }
 
@@ -273,12 +355,18 @@ public unsafe class AutoBuyer : IDisposable
         wait = Ms(1, WorldDelay);   // atraso entre terminar uma parada e viajar para o proximo mundo
     }
 
+    // Fim da rota: o que faltou (inclusive o que foi pulado) e re-checado no Universalis com dados novos.
     void AfterRoute()
     {
         if (DryRun) { Finish("Simulação concluída."); return; }
-        var left = Progress.Values.Where(p => !p.Skipped && p.Bought < p.Need).ToList();
-        if (left.Count == 0) { Finish("Compra concluída."); return; }
-        if (replans >= 2) { Finish($"Concluído com pendências: {left.Count} item(ns) incompleto(s)."); return; }
+        var left = Progress.Values.Where(p => !p.Vendor && p.Bought < p.Need).ToList();
+        if (left.Count == 0)
+        {
+            var vendorLeft = Progress.Values.Count(p => p.Vendor && p.Bought < p.Need);
+            Finish(vendorLeft == 0 ? "Compra concluída." : $"Concluído; {vendorLeft} item(ns) de vendedor incompleto(s).");
+            return;
+        }
+        if (replans >= MaxReplans) { Finish($"Concluído com pendências: {left.Count} item(ns) incompleto(s)."); return; }
         State = Step.Replan; wait = Ms(1);
     }
 
@@ -303,13 +391,15 @@ public unsafe class AutoBuyer : IDisposable
 
     void SkipCurrent(string why)
     {
-        chat.PrintError($"[TCBuy] {Cur.Item.Name} em {route[w].World}: {why}. Pulando.");
+        Plugin.Chat.PrintError($"[TCBuy] {Cur.Item.Name} em {route[w].World}: {why}. Pulando (re-checo no fim da rota).");
         FinishGoal(ItemStatus.Skipped);
     }
 
     void StartGoal()
     {
-        chunkBought = 0; chunkSpent = 0; chunkIdeal = -1; chunkClicks = 0; rowTry = 0; sub = Sub.Type;
+        bool keep = resuming; resuming = false;
+        if (!keep) { chunkBought = 0; chunkSpent = 0; chunkIdeal = -1; chunkClicks = 0; }
+        rowTry = 0; sub = Sub.Type;
         if (!stopReached)
         {   // mede quanto levou para chegar a este servidor e abrir o Market Board
             stopReached = true;
@@ -326,52 +416,54 @@ public unsafe class AutoBuyer : IDisposable
         State = Step.Buying; wait = Ms(0.5, SearchDelay);
     }
 
-    string? CurrentDc() => objs.LocalPlayer?.CurrentWorld.Value.DataCenter.Value.Name.ExtractText();
-    string? CurrentWorld() => objs.LocalPlayer?.CurrentWorld.Value.Name.ExtractText();
+    string? CurrentWorld() => Plugin.Objs.LocalPlayer?.CurrentWorld.Value.Name.ExtractText();
 
-    IGameObject? FindBoard() => objs
+    IGameObject? FindBoard() => Plugin.Objs
         .Where(o => o.ObjectKind == ObjectKind.EventObj && o.Name.TextValue == "Market Board")
-        .OrderBy(o => objs.LocalPlayer == null ? 0 : Vector3.Distance(objs.LocalPlayer.Position, o.Position))
+        .OrderBy(o => Plugin.Objs.LocalPlayer == null ? 0 : Vector3.Distance(Plugin.Objs.LocalPlayer.Position, o.Position))
         .FirstOrDefault();
-
-    void Interact(IGameObject o)
-    {
-        targets.Target = o;
-        var ts = TargetSystem.Instance();
-        if (ts != null) ts->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address, false);
-    }
 
     // ja estamos no mundo certo: so falta chegar ao balcao
     void Arrived()
     {
         sentTravel = false; departed = true; inTransit = false;
         searchStart = default; State = Step.Search;
-        wait = Ms(1.5);
+        wait = Ms(resuming ? 0.3 : 1.5);
     }
 
     // ---------- loop principal ----------
     void Tick(IFramework _)
     {
-        if (State == Step.Idle || DateTime.UtcNow < wait) return;
+        if (State == Step.Idle || Paused || DateTime.UtcNow < wait) return;
         var now = DateTime.UtcNow;
+        if (PauseRequested && AtSafePoint)
+        {
+            Paused = true; PauseRequested = false; pausedAt = now;
+            if (State is Step.Vendor or Step.Deposit) cmd("/vnav stop");
+            CurrentLabel = "Pausado: " + CurrentLabel;
+            Plugin.Chat.Print("[TCBuy] Pausado. Use Continuar (ou /tcbuy pause) para seguir de onde parou.");
+            return;
+        }
+        var cs = Plugin.Client; var objs = Plugin.Objs; var targets = Plugin.Targets;
         switch (State)
         {
             case Step.Travel:
             {
-                // 1) fecha o Market Board (senao o Lifestream nao consegue viajar)
-                if ((resultAddon != null || searchAddon != null) && closeTries < 6)
-                { closeTries++; CloseMb(); wait = Ms(0.8); break; }
-
                 var stop = route[w];
                 var cw = CurrentWorld() ?? "";
                 // onde estamos: se ja abrimos um Market Board nesta execucao, isso e mais confiavel que ler o nome do mundo
                 originWorld = knownWorld != "" ? knownWorld : cw;
-                Trip($"proxima parada '{stop.World}'. Origem='{originWorld}' (jogo informa '{cw}').");
 
                 // ja estamos la: NAO manda "/li <mundo>" (o Lifestream responde "Already in this world"); so vai ao balcao
-                if (originWorld == stop.World) { Trip("ja estou neste mundo: so vou ao Market Board."); Arrived(); break; }
+                if (originWorld == stop.World) { Trip($"ja estou em '{stop.World}': vou ao Market Board."); Arrived(); break; }
 
+                // 1) fecha o Market Board (senao o Lifestream nao consegue viajar)
+                if ((resultAddon != null || searchAddon != null) && closeTries < 6)
+                { closeTries++; CloseMb(); wait = Ms(0.8); break; }
+
+                Trip($"proxima parada '{stop.World}'. Origem='{originWorld}' (jogo informa '{cw}').");
                 // 2) UM comando faz tudo: viaja (inclusive entre Data Centers) e vai ate o Market Board
+                resuming = false;   // mudou de mundo: a etapa recomeca (o que ja foi comprado continua contado)
                 CurrentLabel = $"Viajando para {stop.World}";
                 cmd($"/li {stop.World} mb");
                 Trip($"enviado: /li {stop.World} mb");
@@ -380,8 +472,6 @@ public unsafe class AutoBuyer : IDisposable
                 searchStart = default; State = Step.Search; wait = Ms(3);
                 break;
             }
-
-            // (Step.WaitWorld nao e mais usado: a chegada e detectada pelo Market Board, nao pelo nome do mundo)
 
             case Step.Search:
             {
@@ -406,7 +496,7 @@ public unsafe class AutoBuyer : IDisposable
                     if (now - cmdSentAt > TimeSpan.FromSeconds(90))
                     {
                         if (travelCmdCount >= 3)
-                        { chat.PrintError($"[TCBuy] A viagem para {target} não começou depois de 3 tentativas. Parando."); Stop(); break; }
+                        { Plugin.Chat.PrintError($"[TCBuy] A viagem para {target} não começou depois de 3 tentativas. Parando."); Stop(); break; }
                         Trip($"viagem nao comecou; reenviando /li {target} mb ({travelCmdCount + 1}/3).");
                         cmd($"/li {target} mb"); cmdSentAt = lastCmd = now; travelCmdCount++;
                     }
@@ -420,7 +510,7 @@ public unsafe class AutoBuyer : IDisposable
                     if (!sentTravel) lastCmd = DateTime.MinValue;
                 }
                 if (now - searchStart > TimeSpan.FromSeconds(240))
-                { chat.PrintError("[TCBuy] Não consegui chegar ao Market Board (timeout 240s). Parando."); Stop(); break; }
+                { Plugin.Chat.PrintError("[TCBuy] Não consegui chegar ao Market Board (timeout 240s). Parando."); Stop(); break; }
 
                 if (searchAddon != null) { StartGoal(); break; }
 
@@ -435,7 +525,7 @@ public unsafe class AutoBuyer : IDisposable
                 var near = targetingBoard || (board != null && Vector3.Distance(me.Position, board.Position) < 4.5f);
                 if (near)
                 {
-                    if (now >= nextInteract) { Interact(targetingBoard ? tgt! : board!); nextInteract = now.AddSeconds(3); }
+                    if (now >= nextInteract) { Game.Interact(targetingBoard ? tgt! : board!); nextInteract = now.AddSeconds(3); }
                 }
                 // parado ha muito tempo e longe do balcao: reenvia SO "/li mb" (nunca "/li <mundo>": ja chegamos, daria "Already in this world")
                 else if (now - lastMove > TimeSpan.FromSeconds(sentTravel ? 15 : 4) && now - lastCmd > TimeSpan.FromSeconds(sentTravel ? 30 : 8))
@@ -512,6 +602,8 @@ public unsafe class AutoBuyer : IDisposable
                 break;
 
             case Step.Replan: DoReplan(now); break;
+            case Step.Vendor: VendorTick(now); break;
+            case Step.Deposit: DepositTick(now); break;
         }
     }
 
@@ -543,18 +635,32 @@ public unsafe class AutoBuyer : IDisposable
         if (chunkIdeal < 0) chunkIdeal = idealNow;                    // referencia da etapa inteira (1a decisao)
         long extraAfter = p.Extra + Math.Max(0, chunkSpent + plan.Value.cost - chunkIdeal);
         string desc = string.Join(" + ", picks.Select(i => $"{candL[i].Qty}x{candL[i].Price:N0}"));
-        chat.Print($"[TCBuy] {g.Item.Name} @ {route[w].World}: faltam {remGlobal} (aqui {target}); combinação {desc} = {plan.Value.cost:N0} gil, gasto extra projetado {extraAfter:N0} (limite {MaxOverspend:N0}).");
+        Plugin.Chat.Print($"[TCBuy] {g.Item.Name} @ {route[w].World}: faltam {remGlobal} (aqui {target}); combinação {desc} = {plan.Value.cost:N0} gil, gasto extra projetado {extraAfter:N0} (limite {MaxOverspend:N0}).");
 
         if (extraAfter > MaxOverspend) { SkipCurrent($"gasto extra {extraAfter:N0} passa do limite {MaxOverspend:N0}"); return; }
 
         if (DryRun)
         {
-            chat.Print("[TCBuy][SIMULAÇÃO] não comprou nada.");
+            Plugin.Chat.Print("[TCBuy][SIMULAÇÃO] não comprou nada.");
             FinishGoal(ItemStatus.Done); return;
         }
 
         pendingRow = picks.Select(i => cand[i].row).Min();     // compra a mais barata do plano; depois reavalia
         intended = all[pendingRow];
+
+        // cristais: o inventário guarda no máximo 9999 de cada tipo. Se esta pilha não cabe, deposita nos retainers antes.
+        if (CrystalTracker.IsCrystal(g.Item.Id))
+        {
+            int have = crystals.LiveInventory(g.Item.Id);
+            if (have + intended.Qty > CrystalCap - CrystalMargin)
+            {
+                Plugin.Chat.Print($"[TCBuy] {g.Item.Name}: {have:N0} no inventário + {intended.Qty:N0} passaria de {CrystalCap - CrystalMargin:N0}. Indo depositar nos retainers.");
+                intended = null;
+                StartDeposit(g.Item.Id, have);
+                return;
+            }
+        }
+
         sub = Sub.Click;
         wait = Ms(0, BuyDelay);                                // atraso antes de clicar na oferta
     }
@@ -564,22 +670,29 @@ public unsafe class AutoBuyer : IDisposable
     {
         if (replanTask == null)
         {
-            var left = Progress.Values.Where(p => !p.Skipped && p.Bought < p.Need).ToList();
+            var left = Progress.Values.Where(p => !p.Vendor && p.Bought < p.Need).ToList();
             if (left.Count == 0) { Finish("Compra concluída."); return; }
             replans++;
+            foreach (var p in left) p.Skipped = false;      // re-checa inclusive o que foi pulado
             var needs = left.Select(p => new Need(p.Id, p.Name, p.Need - p.Bought)).ToList();
             var extraLeft = left.ToDictionary(p => p.Id, p => Math.Max(0, MaxOverspend - p.Extra));
             var curWorld = knownWorld != "" ? knownWorld : (CurrentWorld() ?? HomeWorld);
             var scope = Scope; var hdc = HomeDc; var cross = Cross; var wp = WorldPenalty; var dp = DcPenalty;
-            chat.Print($"[TCBuy] Reprogramando ({replans}/2): faltam {left.Count} item(ns): {string.Join(", ", left.Select(p => p.Name))}");
+            CurrentLabel = "Re-checando o que faltou no Universalis";
+            Plugin.Chat.Print($"[TCBuy] Re-checando no Universalis ({replans}/{MaxReplans}): {string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))}");
             replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft));
             wait = now.AddSeconds(1); return;
         }
         if (!replanTask.IsCompleted) { wait = now.AddSeconds(1); return; }
-        if (replanTask.IsFaulted) { Finish("Erro ao reprogramar: " + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
+        if (replanTask.IsFaulted) { Finish("Erro ao re-checar: " + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
 
         var np = replanTask.Result; replanTask = null;
-        foreach (var s in np.Skipped) if (Progress.TryGetValue(s.Item.Id, out var pr)) pr.Skipped = true;
+        foreach (var s in np.Skipped)
+            if (Progress.TryGetValue(s.Item.Id, out var pr))
+            {
+                pr.Skipped = true;
+                Plugin.Chat.PrintError($"[TCBuy] {s.Item.Name}: {s.Reason}.");
+            }
         foreach (var kv in np.Ref) if (Progress.TryGetValue(kv.Key, out var pr2) && pr2.Ref == 0) pr2.Ref = kv.Value;
         if (np.Stops.Count == 0) { Finish("Sobraram itens sem ofertas dentro dos limites."); return; }
 
@@ -617,18 +730,18 @@ public unsafe class AutoBuyer : IDisposable
     void OnNumeric(AddonEvent t, AddonArgs a)
     {
         if (State != Step.Confirm) return;
-        chat.PrintError("[TCBuy] O jogo pediu uma quantidade (InputNumeric). Ainda não sei responder: parando. Veja o callbacks.txt.");
+        Plugin.Chat.PrintError("[TCBuy] O jogo pediu uma quantidade (InputNumeric). Ainda não sei responder: parando.");
         Stop();
     }
 
     void OnPurchased(IMarketBoardPurchase p)
     {
-        if (State == Step.Idle || goals.Count == 0) return;
+        if (State == Step.Idle || goals.Count == 0 || State is Step.Vendor or Step.Deposit) return;
         int qty = (int)p.ItemQuantity;
         var bought = intended; intended = null;
         if (bought != null && bought.Qty != qty)
         {
-            chat.PrintError($"[TCBuy] Comprou {qty} unidades, mas o plano era {bought.Qty}. A ordem da lista não bate: PARANDO por segurança.");
+            Plugin.Chat.PrintError($"[TCBuy] Comprou {qty} unidades, mas o plano era {bought.Qty}. A ordem da lista não bate: PARANDO por segurança.");
             Stop(); return;
         }
         var g = Cur; var pr = Progress[g.Item.Id];
@@ -642,7 +755,7 @@ public unsafe class AutoBuyer : IDisposable
         if (pr.Bought >= pr.Need || chunkBought >= g.Units)
         {
             // FinishGoal contabiliza o gasto extra real da etapa antes de seguir
-            chat.Print($"[TCBuy] {g.Item.Name}: {pr.Bought}/{pr.Need} no total, gasto {pr.Spent:N0} gil.");
+            Plugin.Chat.Print($"[TCBuy] {g.Item.Name}: {pr.Bought}/{pr.Need} no total, gasto {pr.Spent:N0} gil.");
             FinishGoal(ItemStatus.Done);
         }
         else
@@ -655,8 +768,8 @@ public unsafe class AutoBuyer : IDisposable
 
     public void Dispose()
     {
-        fw.Update -= Tick; mb.ItemPurchased -= OnPurchased; mb.OfferingsReceived -= OnOfferings;
+        Plugin.Fw.Update -= Tick; Plugin.Mb.ItemPurchased -= OnPurchased; Plugin.Mb.OfferingsReceived -= OnOfferings;
         fireHook?.Dispose();
-        life.UnregisterListener(OnResultOpen, OnYesNo, OnNumeric);
+        Plugin.Life.UnregisterListener(OnSearchOpen, OnSearchClose, OnResultOpen, OnResultClose, OnYesNo, OnYesNoClose, OnNumeric);
     }
 }

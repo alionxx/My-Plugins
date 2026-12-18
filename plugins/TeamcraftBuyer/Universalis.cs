@@ -15,7 +15,7 @@ public static class Universalis
     static HttpClient CreateClient()
     {
         var c = new HttpClient { BaseAddress = new Uri("https://universalis.app/"), Timeout = TimeSpan.FromSeconds(45) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("TeamcraftBuyer/0.1 (Dalamud plugin)");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("TeamcraftBuyer/0.2 (Dalamud plugin)");
         return c;
     }
 
@@ -57,14 +57,14 @@ public static class Universalis
     }
 
     // Todas as ofertas (preco, quantidade, mundo) por item, ordenadas por preco.
-    public static async Task<Dictionary<uint, List<Listing>>> Fetch(string scope, List<Need> needs)
+    public static async Task<Dictionary<uint, List<Listing>>> Fetch(string scope, List<Need> needs, bool fresh = false)
     {
         await LoadMeta();
         var result = new Dictionary<uint, List<Listing>>();
         var todo = new List<Need>();
         foreach (var n in needs)
         {
-            if (Cache.TryGetValue((scope, n.Id), out var c) && DateTime.UtcNow - c.At < CacheTtl) result[n.Id] = c.L;
+            if (!fresh && Cache.TryGetValue((scope, n.Id), out var c) && DateTime.UtcNow - c.At < CacheTtl) result[n.Id] = c.L;
             else todo.Add(n);
         }
         // lotes pequenos: respostas menores => bem menos chance de estourar o tempo do servidor

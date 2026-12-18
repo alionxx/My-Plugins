@@ -50,10 +50,32 @@ public static class Planner
 
     sealed class Sol { public long Cost; public long Extra; public List<Listing> Picks = new(); public bool Ok; }
 
-    // Monta a rota. ORDEM: 1) escolhe ofertas e servidores so pelo CUSTO; 2) so DEPOIS aplica o limite de gasto extra.
+    // Antes de comecar a rota de cristais: simula o inventário parada a parada e marca onde ele enche
+    // (nesses pontos o plugin volta ao sino do mundo de origem e deposita nos retainers).
+    public static List<DepositPoint> PlanDeposits(List<RouteStop> stops, Func<uint, int> inventoryNow, int cap)
+    {
+        var inv = new Dictionary<uint, int>();
+        var result = new List<DepositPoint>();
+        for (int s = 0; s < stops.Count; s++)
+            foreach (var g in stops[s].Buys.GroupBy(b => b.Item.Id))
+                foreach (var b in g.OrderBy(b => b.Offer.Price))
+                {
+                    if (!inv.ContainsKey(b.Item.Id)) inv[b.Item.Id] = inventoryNow(b.Item.Id);
+                    if (inv[b.Item.Id] + b.Offer.Qty > cap)
+                    {
+                        if (!result.Contains(new DepositPoint(s, b.Item.Id))) result.Add(new DepositPoint(s, b.Item.Id));
+                        foreach (var k in inv.Keys.ToList()) inv[k] = 0;     // o depósito leva todos os cristais da rota
+                    }
+                    inv[b.Item.Id] += b.Offer.Qty;
+                }
+        return result;
+    }
+
+    // Monta a rota. ORDEM: 0) separa o que sai mais barato no vendedor NPC; 1) escolhe ofertas e servidores so pelo CUSTO;
+    // 2) so DEPOIS aplica o limite de gasto extra.
     public static PlanResult Build(List<Need> needsIn, Dictionary<uint, List<Listing>> offers,
         string homeDc, string homeWorld, bool cross, long worldPenalty, long dcPenalty,
-        Func<uint, long> overspendFor)
+        Func<uint, long> overspendFor, Func<uint, VendorOffer?>? vendorFor = null)
     {
         const long BIG = 1_000_000_000_000L;
         var needs = needsIn.GroupBy(n => n.Id)
@@ -63,6 +85,18 @@ public static class Planner
         foreach (var n in needs)
             scoped[n.Id] = offers.TryGetValue(n.Id, out var l)
                 ? (cross ? l : l.Where(x => x.Dc == homeDc).ToList()) : new List<Listing>();
+
+        // 0) vendedor NPC: se o preço fixo dele cobre a quantidade por menos (ou igual) que o Market Board, compra nele
+        var vendorBuys = new List<VendorBuy>();
+        if (vendorFor != null)
+            foreach (var n in needs.ToList())
+            {
+                var v = vendorFor(n.Id);
+                if (v == null) continue;
+                var mb = Cheapest(scoped[n.Id].OrderBy(x => x.Price).ToList(), n.Qty);
+                long mbCost = mb?.cost ?? long.MaxValue;
+                if (v.Price * n.Qty <= mbCost) { vendorBuys.Add(new VendorBuy(n, v, mbCost)); needs.Remove(n); }
+            }
 
         var refPrice = new Dictionary<uint, long>();
         foreach (var kv in scoped) if (kv.Value.Count > 0) refPrice[kv.Key] = kv.Value.Min(x => x.Price);
@@ -154,6 +188,6 @@ public static class Planner
             .OrderBy(s => s.World == homeWorld ? 0 : s.Dc == homeDc ? 1 : 2)
             .ThenBy(s => s.Dc).ThenBy(s => s.World).ToList();
 
-        return new PlanResult(stops, refPrice, skipped, total);
+        return new PlanResult(stops, refPrice, skipped, total) { Vendor = vendorBuys };
     }
 }

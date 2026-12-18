@@ -3,41 +3,52 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using TeamcraftBuyer.UI;
 namespace TeamcraftBuyer;
 
 public sealed class Plugin : IDalamudPlugin
 {
-    [PluginService] static IDalamudPluginInterface Pi { get; set; } = null!;
-    [PluginService] static ICommandManager Cmd { get; set; } = null!;
-    [PluginService] static IDataManager Data { get; set; } = null!;
-    [PluginService] static IChatGui Chat { get; set; } = null!;
-    [PluginService] static IClientState Client { get; set; } = null!;
-    [PluginService] static IObjectTable Objs { get; set; } = null!;
-    [PluginService] static ITargetManager Targets { get; set; } = null!;
-    [PluginService] static IAddonLifecycle Life { get; set; } = null!;
-    [PluginService] static IMarketBoard Mb { get; set; } = null!;
-    [PluginService] static IFramework Fw { get; set; } = null!;
-    [PluginService] static IGameInteropProvider Hooks { get; set; } = null!;
+    [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
+    [PluginService] internal static ICommandManager Cmd { get; private set; } = null!;
+    [PluginService] internal static IDataManager Data { get; private set; } = null!;
+    [PluginService] internal static IChatGui Chat { get; private set; } = null!;
+    [PluginService] internal static IClientState Client { get; private set; } = null!;
+    [PluginService] internal static IObjectTable Objs { get; private set; } = null!;
+    [PluginService] internal static ITargetManager Targets { get; private set; } = null!;
+    [PluginService] internal static IAddonLifecycle Life { get; private set; } = null!;
+    [PluginService] internal static IMarketBoard Mb { get; private set; } = null!;
+    [PluginService] internal static IFramework Fw { get; private set; } = null!;
+    [PluginService] internal static IGameInteropProvider Hooks { get; private set; } = null!;
+    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
+    [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
+
+    internal static Fonts Fonts { get; private set; } = null!;
 
     readonly WindowSystem ws = new("TeamcraftBuyer");
     readonly MainWindow win;
     readonly AutoBuyer buyer;
     readonly Configuration cfg;
+    readonly CrystalTracker crystals;
     readonly Action openUi;
 
     public Plugin()
     {
-        cfg = Pi.GetPluginConfig() as Configuration ?? new Configuration();
-        buyer = new AutoBuyer(Life, Mb, Fw, Client, Chat, Objs, Targets, Hooks, c => Cmd.ProcessCommand(c));
-        win = new MainWindow(Data, buyer, cfg, () => Pi.SavePluginConfig(cfg));
+        cfg = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Fonts = new Fonts();
+        crystals = new CrystalTracker(cfg, () => PluginInterface.SavePluginConfig(cfg));
+        buyer = new AutoBuyer(c => Cmd.ProcessCommand(c), crystals);
+        win = new MainWindow(buyer, cfg, crystals, () => PluginInterface.SavePluginConfig(cfg));
         ws.AddWindow(win);
         openUi = () => win.IsOpen = true;
-        Pi.UiBuilder.Draw += ws.Draw;
-        Pi.UiBuilder.OpenMainUi += openUi;
-        Pi.UiBuilder.OpenConfigUi += openUi;
+        PluginInterface.UiBuilder.Draw += ws.Draw;
+        PluginInterface.UiBuilder.OpenMainUi += openUi;
+        PluginInterface.UiBuilder.OpenConfigUi += openUi;
         Cmd.AddHandler("/tcbuy", new CommandInfo(OnCommand)
         {
-            HelpMessage = "/tcbuy = abre | stop = para | dry = simulacao (padrao) | live = compra de verdade"
+            HelpMessage = "/tcbuy = abre | pause = pausa ou continua | stop = para | dry = liga/desliga simulação"
         });
     }
 
@@ -46,8 +57,16 @@ public sealed class Plugin : IDalamudPlugin
         switch (args.Trim().ToLowerInvariant())
         {
             case "stop": buyer.Stop(); Chat.Print("[TCBuy] Parado."); break;
-            case "live": buyer.DryRun = false; Chat.Print("[TCBuy] MODO REAL: vai comprar de verdade."); break;
-            case "dry": buyer.DryRun = true; Chat.Print("[TCBuy] Modo simulacao: nao compra."); break;
+            case "pause":
+            case "resume":
+                if (buyer.State == Step.Idle) Chat.Print("[TCBuy] Nada em andamento.");
+                else if (buyer.Paused || buyer.PauseRequested) buyer.Resume();
+                else buyer.Pause();
+                break;
+            case "dry":
+                buyer.DryRun = !buyer.DryRun;
+                Chat.Print(buyer.DryRun ? "[TCBuy] Simulação ligada: não compra nada." : "[TCBuy] Simulação desligada: compra de verdade.");
+                break;
             default: win.IsOpen = !win.IsOpen; break;
         }
     }
@@ -57,9 +76,11 @@ public sealed class Plugin : IDalamudPlugin
         win.FlushSave();                       // salva antes de descarregar (recompilacao/hot-reload)
         Cmd.RemoveHandler("/tcbuy");
         buyer.Dispose();
-        Pi.UiBuilder.Draw -= ws.Draw;
-        Pi.UiBuilder.OpenMainUi -= openUi;
-        Pi.UiBuilder.OpenConfigUi -= openUi;
+        crystals.Dispose();
+        PluginInterface.UiBuilder.Draw -= ws.Draw;
+        PluginInterface.UiBuilder.OpenMainUi -= openUi;
+        PluginInterface.UiBuilder.OpenConfigUi -= openUi;
         ws.RemoveAllWindows();
+        Fonts.Dispose();
     }
 }
