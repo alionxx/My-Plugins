@@ -454,7 +454,9 @@ public sealed unsafe partial class Runner
         bool crystal = GameData.IsCrystal(movingId);
 
         int idx;
-        if (wStackQty <= left && idxAll >= 0) { idx = idxAll; expected = wStackQty; wByQuantity = false; }
+        // cristais: o menu só tem "Retrieve" (o mesmo texto do Retrieve All), e ele abre a janela de quantidade (igual ao Artisan)
+        if (crystal && idxAll >= 0) { idx = idxAll; expected = Math.Min(Math.Min(left, wStackQty), cfg.CrystalCap - invBefore); wByQuantity = true; }
+        else if (wStackQty <= left && idxAll >= 0) { idx = idxAll; expected = wStackQty; wByQuantity = false; }
         else if (idxQty >= 0 && wStackQty > 1) { idx = idxQty; expected = Math.Min(left, wStackQty); wByQuantity = true; }
         else if (idxAll >= 0 && (!crystal || invBefore + wStackQty <= cfg.CrystalCap)) { idx = idxAll; expected = wStackQty; wByQuantity = false; }
         else
