@@ -468,7 +468,7 @@ public sealed class MainWindow : Window, IDisposable
             case Tab.Intermediates:
                 DrawMaterialTab(res.Intermediates, RowMode.Intermediate, false,
                     FontAwesomeIcon.Hammer, "Nada para craftar no caminho", "Itens intermediários (lingotes, tábuas, rebites...) aparecem aqui.",
-                    () => DrawArtisanExportBar(res));
+                    () => DrawArtisanBar(res));
                 break;
             case Tab.Inventory:
                 DrawInventory();
@@ -1343,25 +1343,6 @@ public sealed class MainWindow : Window, IDisposable
 
     private static float ToggleWidth(string label) => 32 * S + 10 * S + ImGui.CalcTextSize(label).X;
 
-    // aba Intermediários: exporta o que falta craftar no formato de importação do Artisan
-    private void DrawArtisanExportBar(CalcResult res)
-    {
-        ImGui.Dummy(new Vector2(0, 2 * S));
-        var toCraft = res.Intermediates.Where(l => l.ToCraft > 0).ToList();
-        if (Widgets.Button("artisan", FontAwesomeIcon.FileExport, "Exportar para o Artisan", ButtonKind.Primary, 0,
-                toCraft.Count == 0
-                    ? "Nenhum intermediário para craftar."
-                    : $"Copia os {toCraft.Count} intermediários que faltam craftar, dos mais básicos aos mais avançados.\n" +
-                      "No Artisan: Crafting Lists > Import From Teamcraft > cole no campo \"Pre-craft Items\".",
-                toCraft.Count == 0))
-        {
-            // Artisan cria a lista na ordem colada: quem é ingrediente de outro intermediário vem primeiro (nível mais fundo).
-            // A quantidade é em itens; o Artisan divide pelo rendimento da receita.
-            CopyLines(toCraft.OrderByDescending(l => l.Level).ThenBy(l => plugin.GameData.ItemName(l.ItemId))
-                    .Select(l => (l.ItemId, l.ToCraft)), "intermediários para o Artisan");
-        }
-    }
-
     // aba Cristais: atalhos de cópia logo acima da lista
     private void DrawCrystalCopyBar(CalcResult res)
     {
@@ -1377,6 +1358,39 @@ public sealed class MainWindow : Window, IDisposable
         if (Widgets.Button("crysMissing", FontAwesomeIcon.Clipboard, missLabel, ButtonKind.Secondary, 0,
                 anyMissing ? "Desconta o que o Craft Planner já encontrou no inventário e nos retainers." : "Nenhum cristal faltando.", !anyMissing))
             CopyLines(res.Crystals.Select(l => (l.ItemId, l.Missing)), "cristais faltantes");
+    }
+
+    // aba Intermediários: exportar para o Artisan (mesmo texto que o Teamcraft copia: "quantidade x nome" por linha)
+    private void DrawArtisanBar(CalcResult res)
+    {
+        ImGui.Dummy(new Vector2(0, 2 * S));
+        var data = plugin.GameData;
+
+        // só o que tem receita (partes do workshop não são craftáveis no Artisan); os mais profundos primeiro
+        var pre = res.Intermediates
+            .Where(l => l.ToCraft > 0 && data.HasRecipe(l.ItemId))
+            .OrderByDescending(l => l.Level).ThenBy(l => data.ItemName(l.ItemId))
+            .ToList();
+        var finals = res.Finals
+            .Where(f => f.Remaining > 0 && f.Entry.Kind == EntryKind.Recipe && data.HasRecipe(f.Entry.ItemId))
+            .ToList();
+
+        const string preLabel = "Exportar para o Artisan";
+        if (Widgets.Button("artisanPre", FontAwesomeIcon.FileExport, preLabel, ButtonKind.Primary, 0,
+                pre.Count == 0
+                    ? "Nenhum intermediário para craftar."
+                    : $"Copia os {pre.Count} intermediários que faltam craftar.\nNo Artisan: Listas de craft > Importar do Teamcraft > cole no campo de pré-crafts (Precrafts).",
+                pre.Count == 0))
+            CopyLines(pre.Select(l => (l.ItemId, l.ToCraft)), "intermediários para o Artisan");
+
+        const string finLabel = "Produtos finais";
+        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Star, finLabel), 8 * S);
+        if (Widgets.Button("artisanFinal", FontAwesomeIcon.Star, finLabel, ButtonKind.Secondary, 0,
+                finals.Count == 0
+                    ? "Nenhum produto final de receita faltando (projetos do workshop não entram)."
+                    : "Opcional: copia os produtos finais que faltam, para o campo de itens finais (Final Items) da mesma importação.",
+                finals.Count == 0))
+            CopyLines(finals.Select(f => (f.Entry.ItemId, f.Remaining)), "produtos finais para o Artisan");
     }
 
     private bool CopyMenuItem(FontAwesomeIcon icon, string label, string hint, bool enabled)
