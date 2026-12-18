@@ -16,7 +16,7 @@ public sealed unsafe partial class Runner
     readonly Dictionary<uint, long> keep = new();       // quanto manter no inventário (materiais da etapa)
     readonly Dictionary<uint, long> need = new();       // quanto precisa ter no inventário
     readonly HashSet<uint> fullHere = new(), skipHere = new();
-    uint movingId; int invBefore; long expected; int wStackQty; bool wByQuantity;
+    uint movingId; int invBefore; long expected; int wStackQty; bool wByQuantity; int ctxTries;
 
     // ---------- o que fazer nesta ida ----------
     void BeginBell(bool final = false)
@@ -145,23 +145,23 @@ public sealed unsafe partial class Runner
                 CurrentLabel = $"Retainer {ri + 1}/{count}" + (r != null ? $": {r->NameString}" : "");
                 fullHere.Clear(); skipHere.Clear();
                 Game.Fire(list, true, 2, ri);
-                rT0 = now; rs = RSub.WaitMenu; wait = now.AddSeconds(1); break;
+                rT0 = now; rs = RSub.WaitMenu; wait = now.AddSeconds(0.4); break;
             }
 
             case RSub.WaitMenu:
             {
                 var talk = Game.ReadyAddon("Talk");
-                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.5); break; }
+                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.2); break; }
                 var menu = Game.ReadyAddon("SelectString");
                 if (menu != null)
                 {
                     var entries = Game.MenuEntries(menu, false);
                     int idx = Game.FindEntry(entries, 2378, "Entrust or withdraw items");
                     Game.Fire(menu, true, idx < 0 ? 0 : idx);
-                    rT0 = now; rs = RSub.WaitInv; wait = now.AddSeconds(1.2); break;
+                    rT0 = now; rs = RSub.WaitInv; wait = now.AddSeconds(0.4); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail("o menu do retainer não abriu"); return; }
-                wait = now.AddSeconds(0.4); break;
+                wait = now.AddSeconds(0.15); break;
             }
 
             case RSub.WaitInv:
@@ -171,11 +171,11 @@ public sealed unsafe partial class Runner
                     if (c != null && c->IsLoaded)
                     {
                         curRetainer = stock.ScanRetainer(now, true);
-                        rs = RSub.Deposit; wait = Ms(0.5); break;
+                        rs = RSub.Deposit; wait = Fast(0.3); break;
                     }
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(12)) { BellFail("o inventário do retainer não abriu"); return; }
-                wait = now.AddSeconds(0.4); break;
+                wait = now.AddSeconds(0.1); break;
 
             case RSub.Deposit: DepositStep(now); break;
 
@@ -184,10 +184,10 @@ public sealed unsafe partial class Runner
                 {
                     DepositsMade++;
                     Note($"Guardado: {invBefore - StockTracker.InInventory(movingId):N0}x {data.Name(movingId)}.");
-                    rs = RSub.Deposit; wait = Ms(0.3); break;
+                    rs = RSub.Deposit; wait = Fast(0.15); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(5)) { fullHere.Add(movingId); rs = RSub.Deposit; break; }
-                wait = now.AddSeconds(0.25); break;
+                wait = now.AddSeconds(0.05); break;
 
             case RSub.Withdraw: WithdrawStep(now); break;
             case RSub.WaitContext: ContextStep(now); break;
@@ -198,11 +198,11 @@ public sealed unsafe partial class Runner
                 if (num != null)
                 {
                     Game.Fire(num, true, (int)expected);
-                    rT0 = now; rs = RSub.WaitWithdraw; wait = now.AddSeconds(0.6); break;
+                    rT0 = now; rs = RSub.WaitWithdraw; wait = now.AddSeconds(0.1); break;
                 }
                 if (StockTracker.InInventory(movingId) > invBefore) { rs = RSub.WaitWithdraw; break; }
                 if (now - rT0 > TimeSpan.FromSeconds(4)) { skipHere.Add(movingId); rs = RSub.Withdraw; break; }
-                wait = now.AddSeconds(0.25); break;
+                wait = now.AddSeconds(0.05); break;
             }
 
             case RSub.WaitWithdraw:
@@ -210,23 +210,23 @@ public sealed unsafe partial class Runner
                 var have = StockTracker.InInventory(movingId);
                 if (have >= invBefore + expected || (have > invBefore && now - rT0 > TimeSpan.FromSeconds(2)))
                 {
-                    Withdrawals++;
+                    Withdrawals++; ctxTries = 0;
                     Note($"Retirado: {have - invBefore:N0}x {data.Name(movingId)}.");
-                    rs = RSub.Withdraw; wait = Ms(0.3); break;
+                    rs = RSub.Withdraw; wait = Fast(0.15); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(6))
                 {
                     Note($"Não consegui retirar {data.Name(movingId)} deste retainer (inventário cheio?).", LogKind.Warn);
                     skipHere.Add(movingId); rs = RSub.Withdraw; break;
                 }
-                wait = now.AddSeconds(0.25); break;
+                wait = now.AddSeconds(0.05); break;
             }
 
             case RSub.CloseInv:
             {
                 stock.ScanRetainer(now, true);
                 var inv = RetainerInventoryAddon();
-                if (inv != null) { inv->Close(true); wait = now.AddSeconds(0.8); break; }
+                if (inv != null) { inv->Close(true); wait = now.AddSeconds(0.3); break; }
                 rT0 = now; rs = RSub.Quit; break;
             }
 
@@ -234,17 +234,17 @@ public sealed unsafe partial class Runner
             {
                 if (Game.ReadyAddon("RetainerList") != null) { ri++; rs = RSub.Pick; wait = Ms(0.3); break; }
                 var talk = Game.ReadyAddon("Talk");
-                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.5); break; }
+                if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.2); break; }
                 var menu = Game.ReadyAddon("SelectString");
                 if (menu != null)
                 {
                     var entries = Game.MenuEntries(menu, false);
                     int idx = Game.FindEntry(entries, 2383, "Quit");
                     Game.Fire(menu, true, idx >= 0 ? idx : Math.Max(0, entries.Count - 1));
-                    wait = now.AddSeconds(0.8); break;
+                    wait = now.AddSeconds(0.3); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail("não consegui sair do menu do retainer"); return; }
-                wait = now.AddSeconds(0.4); break;
+                wait = now.AddSeconds(0.1); break;
             }
 
             case RSub.Finish:
@@ -313,10 +313,10 @@ public sealed unsafe partial class Runner
 
             movingId = id; invBefore = StockTracker.InInventory(id);
             im->MoveItemSlot(srcType, (ushort)src, dstType, (ushort)dst, true);
-            rT0 = now; rs = RSub.WaitDeposit; wait = now.AddSeconds(0.4);
+            rT0 = now; rs = RSub.WaitDeposit; wait = now.AddSeconds(0.1);
             return;
         }
-        rs = RSub.Withdraw; wait = Ms(0.3);
+        rs = RSub.Withdraw; wait = Fast(0.15);
     }
 
     // pilha do item no inventário com no máximo 'maxQty' unidades (a maior que couber)
@@ -399,12 +399,13 @@ public sealed unsafe partial class Runner
             if (slot < 0) { skipHere.Add(id); continue; }
 
             var agent = AgentModule.Instance()->GetAgentByInternalId(AgentId.Retainer);
+            if (movingId != id) ctxTries = 0;
             AgentInventoryContext.Instance()->OpenForItemSlot(type, slot, 0, agent->GetAddonId());
             movingId = id; wStackQty = qty; invBefore = StockTracker.InInventory(id); expected = Math.Min(left, qty);
-            rT0 = now; rs = RSub.WaitContext; wait = now.AddSeconds(0.35);
+            rT0 = now; rs = RSub.WaitContext; wait = now.AddSeconds(0.1);
             return;
         }
-        rs = RSub.CloseInv; wait = Ms(0.3);
+        rs = RSub.CloseInv; wait = Fast(0.15);
     }
 
     // escolhe "Retrieve Quantity" (quantidade exata) ou "Retrieve All" (pilha inteira) no menu de contexto
@@ -413,8 +414,13 @@ public sealed unsafe partial class Runner
         var menu = Game.ReadyAddon("ContextMenu");
         if (menu == null)
         {
-            if (now - rT0 > TimeSpan.FromSeconds(3)) { skipHere.Add(movingId); rs = RSub.Withdraw; }
-            else wait = now.AddSeconds(0.2);
+            if (now - rT0 > TimeSpan.FromSeconds(2))
+            {
+                // o menu não abriu (clique rápido demais?): tenta de novo antes de desistir deste item aqui
+                if (++ctxTries >= 3) skipHere.Add(movingId);
+                rs = RSub.Withdraw; wait = now.AddSeconds(0.3);
+            }
+            else wait = now.AddSeconds(0.05);
             return;
         }
         var labels = new List<string>();
@@ -435,11 +441,11 @@ public sealed unsafe partial class Runner
         {
             menu->Close(true);
             Note($"Não dá para retirar só parte de {data.Name(movingId)} aqui.", LogKind.Warn);
-            skipHere.Add(movingId); rs = RSub.Withdraw; wait = now.AddSeconds(0.4);
+            skipHere.Add(movingId); rs = RSub.Withdraw; wait = now.AddSeconds(0.2);
             return;
         }
         Game.Fire(menu, true, 0, idx, 0, 0, 0);
-        rT0 = now; rs = wByQuantity ? RSub.WaitNumeric : RSub.WaitWithdraw; wait = now.AddSeconds(0.4);
+        rT0 = now; rs = wByQuantity ? RSub.WaitNumeric : RSub.WaitWithdraw; wait = now.AddSeconds(0.1);
     }
 
     // simulação: só conta o que faria

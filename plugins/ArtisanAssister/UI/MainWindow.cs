@@ -1127,7 +1127,7 @@ public class MainWindow : Window
 
         Card("##delays", () =>
         {
-            CardTitle("Atrasos entre ações", "Cada clique nos retainers espera um tempo sorteado entre o mínimo e o máximo.");
+            CardTitle("Atrasos entre retainers", "Ao trocar de retainer (e entre etapas) o plugin espera um tempo sorteado entre o mínimo e o máximo. Dentro de cada retainer as retiradas são rápidas, como no Artisan.");
             var use = cfg.UseDelays;
             if (Widgets.Toggle("useDelays", "Usar atrasos aleatórios", ref use)) cfg.UseDelays = use;
             using (ImRaii.Disabled(!cfg.UseDelays))
