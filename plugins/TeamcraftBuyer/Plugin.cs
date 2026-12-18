@@ -37,7 +37,8 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         cfg = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        Fonts = new Fonts();
+        UI.Theme.Configure(cfg.AccentColor, cfg.BackgroundColor, cfg.WindowOpacity, cfg.UiScale);
+        Fonts = new Fonts(cfg.UiScale);
         crystals = new CrystalTracker(cfg, () => PluginInterface.SavePluginConfig(cfg));
         buyer = new AutoBuyer(c => Cmd.ProcessCommand(c), crystals);
         win = new MainWindow(buyer, cfg, crystals, () => PluginInterface.SavePluginConfig(cfg));
