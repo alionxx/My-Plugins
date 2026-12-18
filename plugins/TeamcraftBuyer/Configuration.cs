@@ -48,4 +48,11 @@ public class Configuration : IPluginConfiguration
     public int CrystalMargin { get; set; } = 0;          // folga: deposita antes de chegar ao limite
     // personagem (content id) -> retainer id -> cristais
     public Dictionary<ulong, Dictionary<ulong, RetainerCrystals>> Retainers { get; set; } = new();
+
+    // aparência
+    public uint AccentColor { get; set; } = 0xE0AE4C;    // RGB da cor de destaque
+    public uint BackgroundColor { get; set; } = 0x12141A; // RGB do fundo
+    public float WindowOpacity { get; set; } = 1f;
+    public float UiScale { get; set; } = 1f;             // tamanho do texto e da interface
+    public string SidebarMode { get; set; } = "auto";    // auto | full | compact
 }

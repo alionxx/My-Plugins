@@ -194,6 +194,11 @@ internal static class Widgets
     {
         var h = 18 * S;
         var w = 32 * S;
+        // rótulo encurtado (com "...") se não couber; o texto inteiro aparece na dica
+        var full = label;
+        label = Ellipsize(label, ImGui.GetContentRegionAvail().X - w - 10 * S);
+        if (description == null && label != full) description = full;
+        else if (label != full) description = full + "\n\n" + description;
         var labelSize = ImGui.CalcTextSize(label);
         var rowH = MathF.Max(h, labelSize.Y);
         var pos = ImGui.GetCursorScreenPos();
