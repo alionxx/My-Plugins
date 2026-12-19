@@ -82,6 +82,14 @@ public class MainWindow : Window
         : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds:00} s"
         : $"{Math.Max(0, t.Seconds)} s";
 
+    // "por volta de sáb 16:13 (daqui a ~32 h 09 min)"; hoje mostra só a hora
+    static string When(TimeSpan left)
+    {
+        var at = DateTime.Now + left;
+        var day = at.Date == DateTime.Today ? "" : at.Date == DateTime.Today.AddDays(1) ? "amanhã " : at.ToString("ddd ", new System.Globalization.CultureInfo("pt-BR"));
+        return $"por volta de {day}{at:HH:mm} (daqui a ~{Dur(left)})";
+    }
+
     static void Tip(string text) { if (ImGui.IsItemHovered()) Widgets.Tooltip(text); }
 
     static readonly Dictionary<string, float> CardHeights = new();
@@ -1030,7 +1038,12 @@ public class MainWindow : Window
             Widgets.FontText(Plugin.Fonts.Title, head, running ? col : Theme.Text);
             if (runner.CurrentLabel != "") Widgets.Dim(runner.CurrentLabel);
             else Widgets.Muted(p == null ? "Calcule as etapas para começar." : runner.Phase == Phase.Finished ? "Tudo craftado e guardado." : "Pronto para começar.");
-            if (running && runner.CraftsFinished > 0) Widgets.Muted($"Termina por volta de {DateTime.Now + runner.Remaining():HH:mm}");
+            if (running && runner.CraftsFinished > 0 && !runner.PullMode)
+            {
+                if (p != null && p.Batches.Count > 1)
+                    Widgets.Muted($"Esta etapa termina {When(runner.BatchRemaining())}");
+                Widgets.Muted($"Tudo termina {When(runner.Remaining())}");
+            }
             if (!ArtisanIpc.Available) Wrap("O Artisan não está carregado: instale/ative para craftar.", Theme.Danger);
             if (!running && p?.Missing.Count > 0) Wrap($"Atenção: faltam {p.Missing.Count} material(is) no estoque lido (veja Etapas).", Theme.Warning);
             ImGui.Dummy(new Vector2(0, 4 * S));

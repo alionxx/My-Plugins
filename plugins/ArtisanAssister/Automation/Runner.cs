@@ -64,6 +64,17 @@ public sealed unsafe partial class Runner : IDisposable
         return TimeSpan.FromSeconds(per * Math.Max(0, TotalCrafts - done));
     }
 
+    /// <summary>Estimativa do que falta na etapa atual (mesmo ritmo médio do total).</summary>
+    public TimeSpan BatchRemaining()
+    {
+        var done = CraftsFinished;
+        if (done == 0 || Plan == null || BatchIndex >= Plan.Batches.Count) return TimeSpan.Zero;
+        var b = Plan.Batches[BatchIndex];
+        long left = 0;
+        for (int i = 0; i < b.Crafts.Count; i++) left += Math.Max(0, b.Crafts[i].Crafts - CraftsDone.GetValueOrDefault((BatchIndex, i)));
+        return TimeSpan.FromSeconds(Elapsed.TotalSeconds / done * left);
+    }
+
     DateTime wait;
     DateTime Ms(double seconds)
     {
