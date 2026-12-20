@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 slug = os.environ.get("GITHUB_REPOSITORY", "alionxx/My-Plugins")
@@ -23,18 +24,11 @@ for project in sorted((root / "plugins").glob("*/*.csproj")):
 
     manifest = json.loads(manifest_file.read_text(encoding="utf-8-sig"))
     zip_name = f"{name}-{manifest['AssemblyVersion']}.zip"
-    shutil.copy(package, dist / zip_name)
     updated = subprocess.run(
         ["git", "log", "-1", "--format=%ct", "--", str(project.parent)],
         cwd=root, capture_output=True, text=True, check=True,
     ).stdout.strip()
     url = f"{base}/{zip_name}"
-    # ícone opcional: plugins/<Nome>/images/icon.png
-    icon = project.parent / "images" / "icon.png"
-    if icon.exists():
-        icon_name = f"{name}-icon.png"
-        shutil.copy(icon, dist / icon_name)
-        manifest["IconUrl"] = f"{base}/{icon_name}"
     manifest.update(
         DownloadLinkInstall=url,
         DownloadLinkUpdate=url,
@@ -44,11 +38,23 @@ for project in sorted((root / "plugins").glob("*/*.csproj")):
         DownloadCount=0,
         LastUpdate=int(updated or 0),
     )
-    # Ícone na lista de plugins do Dalamud (antes de instalar).
     icon = project.parent / "images" / "icon.png"
     if icon.exists():
+        # Ícone na lista do Dalamud e também depois de instalado: o manifesto
+        # dentro do zip precisa ter o IconUrl, senão o ícone some ao instalar.
         shutil.copy(icon, dist / f"{name}.png")
         manifest["IconUrl"] = f"{base}/{name}.png"
+    with zipfile.ZipFile(package) as src, zipfile.ZipFile(dist / zip_name, "w", zipfile.ZIP_DEFLATED) as dst:
+        for item in src.infolist():
+            if item.filename == f"{name}.json":
+                inner = json.loads(src.read(item).decode("utf-8-sig"))
+                if "IconUrl" in manifest:
+                    inner["IconUrl"] = manifest["IconUrl"]
+                dst.writestr(item.filename, json.dumps(inner, indent=2, ensure_ascii=False))
+            else:
+                dst.writestr(item, src.read(item))
+        if icon.exists():
+            dst.write(icon, "images/icon.png")
     entries.append(manifest)
 
 (dist / "repo.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
