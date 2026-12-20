@@ -25,6 +25,9 @@ public class Configuration : IPluginConfiguration
 
     public bool GroupByCategory { get; set; } = true;
 
+    // idioma da interface: "en" (padrão) ou "pt-BR"
+    public string Language { get; set; } = "en";
+
     // aparência
     public uint AccentColor { get; set; } = 0xE0AE4C;     // RGB da cor de destaque
     public uint BackgroundColor { get; set; } = 0x12141A; // RGB do fundo

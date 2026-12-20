@@ -35,7 +35,7 @@ internal static class ItemRows
     }
 
     public static string ShortSource(string label) =>
-        label.StartsWith("Retainer ", StringComparison.Ordinal) ? label["Retainer ".Length..] : label;
+        label.StartsWith("Retainer ", StringComparison.Ordinal) ? label["Retainer ".Length..] : Loc.Source(label);
 
     public static void Draw(Plugin plugin, MaterialLine line, RowMode mode)
     {
@@ -54,17 +54,17 @@ internal static class ItemRows
         if (mode == RowMode.Intermediate)
         {
             if (line.ToCraft > 0)
-                (statusText, statusColor, statusIcon) = ($"Craftar {line.ToCraft:N0}", Theme.Warning, FontAwesomeIcon.Hammer);
+                (statusText, statusColor, statusIcon) = (Loc.Pick($"Craftar {line.ToCraft:N0}", $"Craft {line.ToCraft:N0}"), Theme.Warning, FontAwesomeIcon.Hammer);
             else
-                (statusText, statusColor, statusIcon) = ("Pronto", Theme.Success, FontAwesomeIcon.Check);
+                (statusText, statusColor, statusIcon) = (Loc.T("Pronto"), Theme.Success, FontAwesomeIcon.Check);
         }
         else if (line.Done)
         {
-            (statusText, statusColor, statusIcon) = ("Completo", Theme.Success, FontAwesomeIcon.Check);
+            (statusText, statusColor, statusIcon) = (Loc.T("Completo"), Theme.Success, FontAwesomeIcon.Check);
         }
         else
         {
-            (statusText, statusColor, statusIcon) = ($"Falta {line.Missing:N0}", line.Have > 0 ? Theme.Warning : Theme.Danger, FontAwesomeIcon.ExclamationCircle);
+            (statusText, statusColor, statusIcon) = (Loc.Pick($"Falta {line.Missing:N0}", $"Missing {line.Missing:N0}"), line.Have > 0 ? Theme.Warning : Theme.Danger, FontAwesomeIcon.ExclamationCircle);
         }
 
         Widgets.DrawCard(dl, pos, max, statusColor.Alpha(line.Done && mode == RowMode.Material ? 0.5f : 0.9f), hovered);
@@ -132,20 +132,20 @@ internal static class ItemRows
             var parts = new List<string>();
             var lvl = data.RecipeLevel(line.ItemId);
             if (lvl > 0)
-                parts.Add($"Nv {lvl}{new string('★', data.RecipeStars(line.ItemId))}");
+                parts.Add($"{Loc.Pick("Nv", "Lv")} {lvl}{new string('★', data.RecipeStars(line.ItemId))}");
             var jobs = data.JobsFor(line.ItemId);
             if (jobs.Length > 0)
                 parts.Add(jobs);
             var yield = data.ProduceYield(line.ItemId);
             if (yield > 1)
-                parts.Add($"rende {yield} por craft");
+                parts.Add($"{Loc.Pick("rende", "yields")} {yield} {Loc.Pick("por craft", "per craft")}");
             dl.AddText(new Vector2(x + 2 * S, subY), Theme.TextMute.U32(), Widgets.Ellipsize(string.Join("  ·  ", parts), textMaxW - (x - textX)));
         }
         else
         {
             var locs = plugin.Inventory.Locate(line.ItemId);
             var sub = locs.Count == 0
-                ? "Não encontrado no inventário nem nos retainers"
+                ? Loc.T("Não encontrado no inventário nem nos retainers")
                 : string.Join("  ·  ", locs.OrderByDescending(l => l.Quantity).Select(l => $"{ShortSource(l.Source)} {l.Quantity:N0}"));
             dl.AddText(new Vector2(textX, subY), Theme.TextMute.U32(), Widgets.Ellipsize(sub, textMaxW));
         }
@@ -181,7 +181,7 @@ internal static class ItemRows
         var locs = plugin.Inventory.Locate(itemId);
         if (locs.Count == 0)
         {
-            Widgets.Muted("Não encontrado em nenhuma fonte rastreada.");
+            Widgets.Muted(Loc.T("Não encontrado em nenhuma fonte rastreada."));
         }
         else
         {
@@ -198,7 +198,7 @@ internal static class ItemRows
                     SourceIcon(kinds.GetValueOrDefault(loc.Source, SourceKind.Inventory), out var icon, out var color);
                     Widgets.Icon(icon, color);
                     ImGui.SameLine();
-                    ImGui.TextUnformatted(showChar ? $"{loc.Source}  ({loc.Character})" : loc.Source);
+                    ImGui.TextUnformatted(showChar ? $"{Loc.Source(loc.Source)}  ({loc.Character})" : Loc.Source(loc.Source));
                     ImGui.TableNextColumn();
                     var q = loc.Quantity.ToString("N0");
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * S - ImGui.CalcTextSize(q).X);
@@ -211,9 +211,9 @@ internal static class ItemRows
         if (line != null)
         {
             ImGui.Separator();
-            Widgets.Muted($"Precisa {line.Required:N0}  ·  usando {line.Have:N0}" + (line.ToCraft > 0 ? $"  ·  craftar {line.ToCraft:N0}" : ""));
+            Widgets.Muted($"{Loc.Pick("Precisa", "Needs")} {line.Required:N0}  ·  {Loc.Pick("usando", "using")} {line.Have:N0}" + (line.ToCraft > 0 ? $"  ·  {Loc.Pick("craftar", "craft")} {line.ToCraft:N0}" : ""));
         }
-        Widgets.Muted("Clique direito para mais opções");
+        Widgets.Muted(Loc.T("Clique direito para mais opções"));
 
         ImGui.EndTooltip();
         ImGui.PopStyleVar(2);
@@ -229,21 +229,21 @@ internal static class ItemRows
             ImGui.TextColored(Theme.TextDim, data.ItemName(itemId));
             ImGui.Separator();
 
-            if (MenuItem(FontAwesomeIcon.Copy, "Copiar nome"))
+            if (MenuItem(FontAwesomeIcon.Copy, Loc.T("Copiar nome")))
                 ImGui.SetClipboardText(data.ItemName(itemId));
 
             var recipeId = data.RecipeId(itemId);
-            if (recipeId != 0 && MenuItem(FontAwesomeIcon.BookOpen, "Abrir no caderno de receitas"))
+            if (recipeId != 0 && MenuItem(FontAwesomeIcon.BookOpen, Loc.T("Abrir no caderno de receitas")))
             {
                 var agent = AgentRecipeNote.Instance();
                 if (agent != null)
                     agent->OpenRecipeByRecipeId(recipeId);
             }
 
-            if (MenuItem(FontAwesomeIcon.ExternalLinkAlt, "Ver no Garland Tools"))
+            if (MenuItem(FontAwesomeIcon.ExternalLinkAlt, Loc.T("Ver no Garland Tools")))
                 Util.OpenLink($"https://www.garlandtools.org/db/#item/{itemId}");
 
-            if (MenuItem(FontAwesomeIcon.ExternalLinkAlt, "Ver no Universalis (mercado)"))
+            if (MenuItem(FontAwesomeIcon.ExternalLinkAlt, Loc.T("Ver no Universalis (mercado)")))
                 Util.OpenLink($"https://universalis.app/market/{itemId}");
 
             ImGui.EndPopup();

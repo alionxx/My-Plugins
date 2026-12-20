@@ -67,11 +67,11 @@ public sealed class AddItemWindow : Window, IDisposable
         var avail = ImGui.GetContentRegionAvail().X;
 
         // cabeçalho
-        Widgets.FontText(plugin.Fonts.Title, "Adicionar itens", Theme.Text);
+        Widgets.FontText(plugin.Fonts.Title, Loc.T("Adicionar itens"), Theme.Text);
         ImGui.SameLine();
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 3 * S);
         Widgets.Pill(list.Name, Theme.Accent, FontAwesomeIcon.ListUl);
-        Widgets.Muted("Busque o produto final: receitas de qualquer job ou projetos do workshop da FC.");
+        Widgets.Muted(Loc.T("Busque o produto final: receitas de qualquer job ou projetos do workshop da FC."));
         ImGui.Dummy(new Vector2(0, 4 * S));
 
         // busca
@@ -80,7 +80,7 @@ public sealed class AddItemWindow : Window, IDisposable
             ImGui.SetKeyboardFocusHere();
             focusSearch = false;
         }
-        Widgets.SearchBox("search", ref query, "Nome do item, ex.: Shark-class, Ingot, Grade 4...", avail);
+        Widgets.SearchBox("search", ref query, Loc.T("Nome do item, ex.: Shark-class, Ingot, Grade 4..."), avail);
         var enterPressed = ImGui.IsItemFocused() && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter));
 
         ImGui.Dummy(new Vector2(0, 2 * S));
@@ -88,9 +88,9 @@ public sealed class AddItemWindow : Window, IDisposable
         // filtros: tipo
         var kinds = new List<(FontAwesomeIcon, string, string?, Vector4)>
         {
-            (FontAwesomeIcon.Boxes, "Tudo", null, Theme.TextDim),
-            (FontAwesomeIcon.Hammer, "Receitas", null, Theme.TextDim),
-            (FontAwesomeIcon.Ship, "Workshop da FC", null, Theme.TextDim),
+            (FontAwesomeIcon.Boxes, Loc.T("Tudo"), null, Theme.TextDim),
+            (FontAwesomeIcon.Hammer, Loc.T("Receitas"), null, Theme.TextDim),
+            (FontAwesomeIcon.Ship, Loc.T("Workshop da FC"), null, Theme.TextDim),
         };
         Widgets.Segmented("kind", kinds, ref kindFilter);
 
@@ -118,7 +118,7 @@ public sealed class AddItemWindow : Window, IDisposable
             if (on)
                 dl.AddRect(p - new Vector2(2 * S), p + new Vector2(iconSz + 2 * S), Theme.Accent.U32(), 7 * S, ImDrawFlags.None, 2 * S);
             if (hov)
-                Widgets.Tooltip(on ? $"{GameData.JobAbbr[j]} (clique para remover o filtro)" : $"Filtrar por {GameData.JobAbbr[j]}");
+                Widgets.Tooltip(on ? Loc.Pick($"{GameData.JobAbbr[j]} (clique para remover o filtro)", $"{GameData.JobAbbr[j]} (click to remove the filter)") : Loc.Pick($"Filtrar por {GameData.JobAbbr[j]}", $"Filter by {GameData.JobAbbr[j]}"));
             ImGui.SameLine(0, 4 * S);
         }
         ImGui.NewLine();
@@ -126,10 +126,10 @@ public sealed class AddItemWindow : Window, IDisposable
 
         // quantidade
         ImGui.AlignTextToFramePadding();
-        Widgets.Dim("Quantidade");
+        Widgets.Dim(Loc.T("Quantidade"));
         ImGui.SameLine();
         Widgets.Stepper("qty", ref quantity, 1, 9999, 130 * S);
-        const string shiftHint = "Shift + clique muda de 10 em 10";
+        var shiftHint = Loc.T("Shift + clique muda de 10 em 10");
         ImGui.SameLine(0, 14 * S);
         if (ImGui.GetContentRegionAvail().X >= ImGui.CalcTextSize(shiftHint).X)
         {
@@ -157,18 +157,18 @@ public sealed class AddItemWindow : Window, IDisposable
 
         if (query.Trim().Length < 2)
         {
-            Widgets.EmptyState(FontAwesomeIcon.Search, "Busque um produto",
-                "Digite pelo menos 2 letras. Enter adiciona o primeiro resultado.", plugin);
+            Widgets.EmptyState(FontAwesomeIcon.Search, Loc.T("Busque um produto"),
+                Loc.T("Digite pelo menos 2 letras. Enter adiciona o primeiro resultado."), plugin);
         }
         else if (results.Count == 0)
         {
-            Widgets.EmptyState(FontAwesomeIcon.TimesCircle, "Nada encontrado",
-                jobMask != 0 || kindFilter != 0 ? "Tente remover os filtros de tipo ou job." : "Confira o nome; a busca usa o idioma do jogo.", plugin);
+            Widgets.EmptyState(FontAwesomeIcon.TimesCircle, Loc.T("Nada encontrado"),
+                jobMask != 0 || kindFilter != 0 ? Loc.T("Tente remover os filtros de tipo ou job.") : Loc.T("Confira o nome; a busca usa o idioma do jogo."), plugin);
         }
         else
         {
             ImGui.TextColored(Theme.TextMute,
-                results.Count >= MaxResults ? $"Mostrando os {MaxResults} primeiros. Refine a busca." : $"{results.Count} resultado{(results.Count == 1 ? "" : "s")}");
+                results.Count >= MaxResults ? Loc.Pick($"Mostrando os {MaxResults} primeiros. Refine a busca.", $"Showing the first {MaxResults}. Refine your search.") : Loc.Pick($"{results.Count} resultado{(results.Count == 1 ? "" : "s")}", $"{results.Count} result{(results.Count == 1 ? "" : "s")}"));
             for (var i = 0; i < results.Count; i++)
             {
                 DrawResult(list, results[i], i);
@@ -198,9 +198,9 @@ public sealed class AddItemWindow : Window, IDisposable
         Widgets.DrawGameIcon(dl, e.Icon, pos + new Vector2(14 * S, (h - iconSize) / 2), iconSize);
 
         // botão adicionar
-        var btnLabel = flashing ? "Adicionado" : "Adicionar";
+        var btnLabel = flashing ? Loc.T("Adicionado") : Loc.T("Adicionar");
         var btnIcon = flashing ? FontAwesomeIcon.Check : FontAwesomeIcon.Plus;
-        var bw = Widgets.ButtonWidth(FontAwesomeIcon.Check, "Adicionado");
+        var bw = Widgets.ButtonWidth(FontAwesomeIcon.Check, Loc.T("Adicionado"));
         ImGui.SetCursorScreenPos(new Vector2(max.X - 12 * S - bw, pos.Y + (h - ImGui.GetFrameHeight()) / 2));
         var add = Widgets.Button($"add{index}", btnIcon, btnLabel, hovered || flashing ? ButtonKind.Primary : ButtonKind.Secondary, bw);
 
@@ -208,7 +208,7 @@ public sealed class AddItemWindow : Window, IDisposable
         var existing = list.Entries.FirstOrDefault(x => x.ItemId == e.ItemId && x.Kind == e.Kind);
         if (existing != null)
         {
-            var t = $"na lista: {existing.Quantity}";
+            var t = Loc.Pick($"na lista: {existing.Quantity}", $"in list: {existing.Quantity}");
             var ps = Widgets.PillSize(t, FontAwesomeIcon.Check);
             right -= ps.X;
             Widgets.DrawPill(dl, new Vector2(right, pos.Y + (h - ps.Y) / 2), t, Theme.Success, FontAwesomeIcon.Check);
@@ -222,7 +222,7 @@ public sealed class AddItemWindow : Window, IDisposable
         var sy = pos.Y + 29 * S;
         if (e.Kind == EntryKind.Workshop)
         {
-            var sz = Widgets.DrawPill(dl, new Vector2(tx, sy - 1 * S), "Workshop da FC", Theme.Accent, FontAwesomeIcon.Ship);
+            var sz = Widgets.DrawPill(dl, new Vector2(tx, sy - 1 * S), Loc.T("Workshop da FC"), Theme.Accent, FontAwesomeIcon.Ship);
             var cat = data.Category(e.ItemId).Name;
             dl.AddText(new Vector2(tx + sz.X + 8 * S, sy), Theme.TextMute.U32(), Widgets.Ellipsize(cat, tw - sz.X - 8 * S));
         }
@@ -234,7 +234,7 @@ public sealed class AddItemWindow : Window, IDisposable
                 Widgets.DrawGameIcon(dl, GameData.JobIcon(j), new Vector2(x, sy), 17 * S, 3);
                 x += 20 * S;
             }
-            var info = $"Nv {e.Level}{new string('★', e.Stars)}  ·  {e.Job}  ·  {data.Category(e.ItemId).Name}";
+            var info = $"{Loc.Pick("Nv", "Lv")} {e.Level}{new string('★', e.Stars)}  ·  {e.Job}  ·  {data.Category(e.ItemId).Name}";
             dl.AddText(new Vector2(x + 4 * S, sy), Theme.TextMute.U32(), Widgets.Ellipsize(info, tw - (x - tx) - 4 * S));
         }
 
@@ -292,7 +292,7 @@ public sealed class AddItemWindow : Window, IDisposable
 
         Plugin.Notifications.AddNotification(new Notification
         {
-            Title = "Adicionado à lista",
+            Title = Loc.T("Adicionado à lista"),
             Content = $"{quantity}x {entry.Name}  →  {list.Name}",
             Type = NotificationType.Success,
         });

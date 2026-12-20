@@ -51,7 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             CommandManager.AddHandler(cmd, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Abre o Craft Planner.",
+                HelpMessage = Loc.T("Abre o Craft Planner."),
             });
         }
 
