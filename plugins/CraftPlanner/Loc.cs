@@ -190,5 +190,7 @@ public static class Loc
         ["materiais por unidade"] = "materials per unit",
         ["Remover da lista"] = "Remove from list",
         ["Idioma"] = "Language",
-    };
+        ["Configurações"] = "Settings",
+        ["Tudo é salvo automaticamente."] = "Everything is saved automatically.",
+        ["Personagens e fontes lidas do jogo. Abra retainers, saddlebag e baú no jogo para atualizar."] = "Characters and sources read from the game. Open retainers, saddlebag and chest in game to refresh them.",    };
 }

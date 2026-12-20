@@ -17,6 +17,7 @@ public sealed class MainWindow : Window, IDisposable
         Crystals,
         Intermediates,
         Inventory,
+        Settings,
     }
 
     private readonly Plugin plugin;
@@ -444,7 +445,8 @@ public sealed class MainWindow : Window, IDisposable
             (FontAwesomeIcon.Boxes, Loc.T("Materiais"), rawMissing > 0 ? rawMissing.ToString() : null, Theme.Danger),
             (FontAwesomeIcon.Gem, Loc.T("Cristais"), crysMissing > 0 ? crysMissing.ToString() : null, Theme.Danger),
             (FontAwesomeIcon.Hammer, Loc.T("Intermediários"), crafts > 0 ? crafts.ToString() : null, Theme.Warning),
-            (FontAwesomeIcon.SlidersH, Loc.T("Inventário e opções"), null, Theme.TextDim),
+            (FontAwesomeIcon.Database, Loc.T("Inventário"), null, Theme.TextDim),
+            (FontAwesomeIcon.Cog, Loc.T("Configurações"), null, Theme.TextDim),
         };
         if (Widgets.Segmented("tabs", tabs, ref tab))
             filter = string.Empty;
@@ -472,6 +474,9 @@ public sealed class MainWindow : Window, IDisposable
                 break;
             case Tab.Inventory:
                 DrawInventory();
+                break;
+            case Tab.Settings:
+                DrawSettings();
                 break;
         }
 
@@ -842,35 +847,30 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawInventory()
     {
-        var avail = ImGui.GetContentRegionAvail();
-        var leftW = 340 * S;
-        var gap = 16 * S;
+        PageHeader(Loc.T("Inventário"), Loc.T("Personagens e fontes lidas do jogo. Abra retainers, saddlebag e baú no jogo para atualizar."));
+        if (ImGui.BeginChild("##invSources", ImGui.GetContentRegionAvail(), false))
+            DrawSourcesList();
+        ImGui.EndChild();
+    }
 
-        // estreito: tudo numa coluna só (opções, aparência e depois as fontes)
-        if (avail.X < leftW + gap + 300 * S)
-        {
-            if (ImGui.BeginChild("##invStack", avail, false))
-            {
-                Card("##optCard", DrawOptionsCard);
-                Card("##lookCard", DrawAppearance, Theme.Accent);
-                ImGui.Dummy(new Vector2(0, 6 * S));
-                DrawSourcesList();
-            }
-            ImGui.EndChild();
-            return;
-        }
-
-        if (ImGui.BeginChild("##invOptions", new Vector2(leftW, avail.Y), false))
+    private void DrawSettings()
+    {
+        PageHeader(Loc.T("Configurações"), Loc.T("Tudo é salvo automaticamente."));
+        if (ImGui.BeginChild("##settings", ImGui.GetContentRegionAvail(), false))
         {
             Card("##optCard", DrawOptionsCard);
             Card("##lookCard", DrawAppearance, Theme.Accent);
         }
         ImGui.EndChild();
+    }
 
-        ImGui.SameLine(0, gap);
-        if (ImGui.BeginChild("##invSources", new Vector2(avail.X - leftW - gap, avail.Y), false))
-            DrawSourcesList();
-        ImGui.EndChild();
+    private void PageHeader(string title, string sub)
+    {
+        Widgets.FontText(plugin.Fonts.Title, title, Theme.Text);
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.TextMute, sub);
+        ImGui.PopTextWrapPos();
+        ImGui.Dummy(new Vector2(0, 6 * S));
     }
 
     // Cartão com altura automática: usa a altura do conteúdo medida no frame anterior.
