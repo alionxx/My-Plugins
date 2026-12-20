@@ -17,7 +17,6 @@ public sealed class MainWindow : Window, IDisposable
         Crystals,
         Intermediates,
         Inventory,
-        Settings,
     }
 
     private readonly Plugin plugin;
@@ -27,6 +26,7 @@ public sealed class MainWindow : Window, IDisposable
     private int tab;
     private string filter = string.Empty;
     private bool editingName;
+    private bool settingsOpen;
     private bool focusRename;
     private string nameBuffer = string.Empty;
     private CraftList? pendingDelete;
@@ -193,7 +193,8 @@ public sealed class MainWindow : Window, IDisposable
 
         // itens
         var footerH = 86 * S;
-        var listAreaH = ImGui.GetContentRegionAvail().Y - footerH - 10 * S;
+        var navH = 58 * S;
+        var listAreaH = ImGui.GetContentRegionAvail().Y - footerH - navH - 10 * S;
         ImGui.SetCursorPosX(pad - 6 * S);
         if (ImGui.BeginChild("##lists", new Vector2(innerW + 12 * S, listAreaH), false))
         {
@@ -202,9 +203,51 @@ public sealed class MainWindow : Window, IDisposable
         }
         ImGui.EndChild();
 
+        // item de navegação "Configurações", logo acima do status do inventário
+        ImGui.SetCursorPos(new Vector2(pad, full.Y - footerH - navH));
+        DrawSettingsNav(innerW, pad);
+
         // rodapé: status do inventário
         ImGui.SetCursorPos(new Vector2(pad, full.Y - footerH));
         DrawInventoryStatus(innerW, footerH - 14 * S);
+    }
+
+    private void DrawSettingsNav(float innerW, float pad)
+    {
+        var dl = ImGui.GetWindowDrawList();
+        ImGui.SetCursorPosX(pad - 6 * S);
+        var pos = ImGui.GetCursorScreenPos();
+        var w = innerW + 12 * S;
+        var h = 50 * S;
+        var max = pos + new Vector2(w, h);
+
+        if (ImGui.InvisibleButton("##navSettings", new Vector2(w, h)))
+        {
+            settingsOpen = true;
+            editingName = false;
+        }
+        var hovered = ImGui.IsItemHovered();
+        var selected = settingsOpen;
+
+        if (selected)
+        {
+            dl.AddRectFilled(pos, max, Theme.Surface2.U32(), 8 * S);
+            dl.AddRectFilled(pos + new Vector2(0, 12 * S), new Vector2(pos.X + 3 * S, max.Y - 12 * S), Theme.Accent.U32(), 2 * S);
+        }
+        else if (hovered)
+        {
+            dl.AddRectFilled(pos, max, Theme.Surface.U32(), 8 * S);
+        }
+
+        var c = pos + new Vector2(26 * S, h / 2);
+        dl.AddCircleFilled(c, 13 * S, (selected ? Theme.Accent : Theme.TextMute).Alpha(0.14f).U32());
+        Widgets.DrawIconCentered(dl, c, FontAwesomeIcon.Cog, selected ? Theme.Accent : Theme.TextDim);
+
+        var textW = w - 62 * S;
+        dl.AddText(new Vector2(pos.X + 50 * S, pos.Y + 8 * S), (selected ? Theme.Text : Theme.TextDim).U32(),
+            Widgets.Ellipsize(Loc.T("Configurações"), textW));
+        dl.AddText(new Vector2(pos.X + 50 * S, pos.Y + 27 * S), Theme.TextMute.U32(),
+            Widgets.Ellipsize(Loc.T("Limites e aparência"), textW));
     }
 
     private void DrawListNav(int index)
@@ -225,6 +268,7 @@ public sealed class MainWindow : Window, IDisposable
         {
             Config.SelectedList = index;
             editingName = false;
+            settingsOpen = false;
             Config.Save();
         }
         var hovered = ImGui.IsItemHovered();
@@ -415,7 +459,10 @@ public sealed class MainWindow : Window, IDisposable
 
         ImGui.Dummy(new Vector2(w, h));
         if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        {
             tab = (int)Tab.Inventory;
+            settingsOpen = false;
+        }
         if (hovered)
             Widgets.Tooltip(Loc.T("Abrir fontes de inventário e opções"));
     }
@@ -424,6 +471,13 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawContent()
     {
+        if (settingsOpen)
+        {
+            DrawSettings();
+            DrawDeleteConfirm();
+            return;
+        }
+
         var list = CurrentList;
         var res = GetResult(list);
 
@@ -446,10 +500,12 @@ public sealed class MainWindow : Window, IDisposable
             (FontAwesomeIcon.Gem, Loc.T("Cristais"), crysMissing > 0 ? crysMissing.ToString() : null, Theme.Danger),
             (FontAwesomeIcon.Hammer, Loc.T("Intermediários"), crafts > 0 ? crafts.ToString() : null, Theme.Warning),
             (FontAwesomeIcon.Database, Loc.T("Inventário"), null, Theme.TextDim),
-            (FontAwesomeIcon.Cog, Loc.T("Configurações"), null, Theme.TextDim),
         };
         if (Widgets.Segmented("tabs", tabs, ref tab))
+        {
             filter = string.Empty;
+            settingsOpen = false;
+        }
 
         ImGui.Dummy(new Vector2(0, 4 * S));
 
@@ -474,9 +530,6 @@ public sealed class MainWindow : Window, IDisposable
                 break;
             case Tab.Inventory:
                 DrawInventory();
-                break;
-            case Tab.Settings:
-                DrawSettings();
                 break;
         }
 
@@ -1230,6 +1283,7 @@ public sealed class MainWindow : Window, IDisposable
         Config.Lists.Add(new CraftList { Name = $"Lista {Config.Lists.Count + 1}" });
         Config.SelectedList = Config.Lists.Count - 1;
         tab = (int)Tab.Products;
+        settingsOpen = false;
         MarkChanged();
         StartRename();
     }
