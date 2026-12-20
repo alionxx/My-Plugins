@@ -1,13 +1,17 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
-    <!-- Aumente a cada publicaÃ§Ã£o: Ã© assim que o jogo percebe que hÃ¡ atualizaÃ§Ã£o. -->
+    <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
     <Version>3.0.0.0</Version>
     <Name>Craft Planner</Name>
-    <Punchline>Listas de craft estilo Teamcraft com checagem de inventÃ¡rio e retainers.</Punchline>
-    <Description>Adicione os produtos finais (receitas ou projetos do workshop da FC) e veja todos os materiais, intermediÃ¡rios e cristais necessÃ¡rios, quanto vocÃª jÃ¡ tem (inventÃ¡rio, armoury, saddlebag, baÃº da FC e retainers) e quanto falta. Comandos: /cplan ou /craftplanner.</Description>
+    <Punchline>Listas de craft estilo Teamcraft com checagem de inventário e retainers.</Punchline>
+    <Description>Adicione os produtos finais (receitas ou projetos do workshop da FC) e veja todos os materiais, intermediários e cristais necessários, quanto você já tem (inventário, armoury, saddlebag, baú da FC e retainers) e quanto falta. Comandos: /cplan ou /craftplanner.</Description>
     <Tags>crafting;workshop;inventory</Tags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- ícone mostrado pelo Dalamud (vai junto no pacote) -->
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

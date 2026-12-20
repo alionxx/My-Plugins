@@ -29,6 +29,12 @@ for project in sorted((root / "plugins").glob("*/*.csproj")):
         cwd=root, capture_output=True, text=True, check=True,
     ).stdout.strip()
     url = f"{base}/{zip_name}"
+    # ícone opcional: plugins/<Nome>/images/icon.png
+    icon = project.parent / "images" / "icon.png"
+    if icon.exists():
+        icon_name = f"{name}-icon.png"
+        shutil.copy(icon, dist / icon_name)
+        manifest["IconUrl"] = f"{base}/{icon_name}"
     manifest.update(
         DownloadLinkInstall=url,
         DownloadLinkUpdate=url,
