@@ -44,11 +44,6 @@ for project in sorted((root / "plugins").glob("*/*.csproj")):
         DownloadCount=0,
         LastUpdate=int(updated or 0),
     )
-    # Ícone na lista de plugins do Dalamud (antes de instalar).
-    icon = project.parent / "images" / "icon.png"
-    if icon.exists():
-        shutil.copy(icon, dist / f"{name}.png")
-        manifest["IconUrl"] = f"{base}/{name}.png"
     entries.append(manifest)
 
 (dist / "repo.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
