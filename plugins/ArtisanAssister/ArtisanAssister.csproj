@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
     <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
-    <Version>0.3.1.0</Version>
+    <Version>0.3.1.1</Version>
     <Name>Artisan Assister</Name>
     <Punchline>Divide crafts grandes em etapas que cabem no inventário e roda tudo com o Artisan.</Punchline>
     <Description>Adicione os produtos (receitas ou projetos do workshop, como peças de submarino) e o plugin divide o craft no menor número de etapas que respeitam o limite de 9.999 cristais e os espaços livres do inventário. Em cada etapa ele guarda o que terminou nos retainers, retira só os materiais da etapa, manda as receitas para o Artisan na ordem certa e segue para a próxima até acabar. Requer Artisan. Comando: /aassist.</Description>
