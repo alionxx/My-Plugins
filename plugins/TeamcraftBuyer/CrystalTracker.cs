@@ -60,7 +60,7 @@ public sealed unsafe class CrystalTracker : IDisposable
         var now = DateTime.UtcNow;
         if (now < nextScan) return;
         nextScan = now.AddSeconds(0.5);
-        try { Scan(now, false); } catch (Exception e) { Plugin.Log.Error(e, "TeamcraftBuyer: erro ao ler cristais"); }
+        try { Scan(now, false); } catch (Exception e) { Plugin.Log.Error(e, "TeamcraftBuyer: error reading crystals"); }
         if (dirty && now >= nextSave) { save(); dirty = false; nextSave = now.AddSeconds(20); }
     }
 

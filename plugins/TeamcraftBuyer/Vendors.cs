@@ -30,7 +30,7 @@ public static class Vendors
         {
             if (itemShops != null) return;
             try { Build(); }
-            catch (Exception e) { Plugin.Log.Error(e, "TeamcraftBuyer: falha ao montar o índice de vendedores"); itemShops = new(); }
+            catch (Exception e) { Plugin.Log.Error(e, "TeamcraftBuyer: failed to build the vendor index"); itemShops = new(); }
         }
     }
 

@@ -77,7 +77,7 @@ public class MainWindow : Window
     string Signature() =>
         $"{homeDc}|{homeWorld}|{crossDc}|{dcPenalty}|{worldPenalty}|{maxOverspend}|{buyer.Tolerance}|{buyer.MaxGilPerItem}|{buyer.UseDelays}|{buyer.MaxReplans}|" +
         $"{buyer.WorldDelay.MinMs}|{buyer.WorldDelay.MaxMs}|{buyer.SearchDelay.MinMs}|{buyer.SearchDelay.MaxMs}|{buyer.BuyDelay.MinMs}|{buyer.BuyDelay.MaxMs}|" +
-        $"{buyer.CrystalMargin}|{cfg.UseVendors}|{cfg.AccentColor}|{cfg.BackgroundColor}|{cfg.WindowOpacity}|{cfg.UiScale}|{cfg.SidebarMode}|{string.Join(",", cfg.CrystalTargets.Select(kv => $"{kv.Key}:{kv.Value}"))}|{input}";
+        $"{buyer.CrystalMargin}|{cfg.UseVendors}|{cfg.AccentColor}|{cfg.BackgroundColor}|{cfg.WindowOpacity}|{cfg.UiScale}|{cfg.SidebarMode}|{cfg.Language}|{string.Join(",", cfg.CrystalTargets.Select(kv => $"{kv.Key}:{kv.Value}"))}|{input}";
 
     // grava 1s depois da ultima alteracao (evita escrever a cada tecla)
     void AutoSave()
@@ -96,6 +96,7 @@ public class MainWindow : Window
 
     public override void PreDraw()
     {
+        Loc.Lang = cfg.Language;
         Theme.Configure(cfg.AccentColor, cfg.BackgroundColor, cfg.WindowOpacity, cfg.UiScale);
         Plugin.Fonts.EnsureScale(cfg.UiScale);
         Theme.Push();
@@ -257,7 +258,7 @@ public class MainWindow : Window
         _ = Task.Run(async () =>
         {
             try { await Universalis.LoadMeta(); }
-            catch (Exception e) { status = "Erro ao carregar servidores: " + e.Message; metaRetryAt = DateTime.UtcNow.AddSeconds(15); }
+            catch (Exception e) { status = Loc.T("Erro ao carregar servidores: ") + e.Message; metaRetryAt = DateTime.UtcNow.AddSeconds(15); }
             finally { metaLoading = false; }
         });
     }
@@ -338,12 +339,12 @@ public class MainWindow : Window
             dl.AddText(new Vector2(tx, p.Y - 2 * S), Theme.Text.U32(), Widgets.Ellipsize("TEAMCRAFT BUYER", textW));
             th = ImGui.GetTextLineHeight();
         }
-        dl.AddText(new Vector2(tx, p.Y + th - 4 * S), Theme.TextMute.U32(), Widgets.Ellipsize("Rota de compras mais barata", textW));
+        dl.AddText(new Vector2(tx, p.Y + th - 4 * S), Theme.TextMute.U32(), Widgets.Ellipsize(Loc.T("Rota de compras mais barata"), textW));
         ImGui.Dummy(new Vector2(innerW, logo));
         ImGui.Dummy(new Vector2(0, 14 * S));
 
         ImGui.SetCursorPosX(pad);
-        Widgets.Overline("Navegação");
+        Widgets.Overline(Loc.T("Navegação"));
 
         foreach (var (pg, icon, title, hint) in Nav) DrawNav(pg, icon, title, hint, pad, innerW);
 
@@ -355,6 +356,7 @@ public class MainWindow : Window
 
     void DrawNav(Page pg, FontAwesomeIcon icon, string title, string hint, float pad, float innerW)
     {
+        title = Loc.T(title); hint = Loc.T(hint);
         var selected = page == pg;
         var dl = ImGui.GetWindowDrawList();
         ImGui.SetCursorPosX(pad - 6 * S);
@@ -411,7 +413,7 @@ public class MainWindow : Window
             var selected = page == pg;
             if (ImGui.InvisibleButton($"##cnav{pg}", new Vector2(size))) page = pg;
             var hovered = ImGui.IsItemHovered();
-            if (hovered) Widgets.Tooltip($"{title}\n{hint}");
+            if (hovered) Widgets.Tooltip($"{Loc.T(title)}\n{Loc.T(hint)}");
             if (selected || hovered)
                 dl.AddRectFilled(pos, pos + new Vector2(size), (selected ? Theme.Surface2 : Theme.Surface).U32(), 8 * S);
             if (selected)
@@ -424,10 +426,10 @@ public class MainWindow : Window
 
         // estado + pausar/parar
         var running = buyer.State != Step.Idle;
-        var (txt, col, sicon) = !running ? ("Parado", Theme.TextMute, FontAwesomeIcon.Stop)
-            : buyer.Paused ? ("Pausado", Theme.Warning, FontAwesomeIcon.Pause)
-            : buyer.PauseRequested ? ("Pausando...", Theme.Warning, FontAwesomeIcon.Pause)
-            : ("Executando", Theme.Success, FontAwesomeIcon.Play);
+        var (txt, col, sicon) = !running ? (Loc.T("Parado"), Theme.TextMute, FontAwesomeIcon.Stop)
+            : buyer.Paused ? (Loc.T("Pausado"), Theme.Warning, FontAwesomeIcon.Pause)
+            : buyer.PauseRequested ? (Loc.T("Pausando..."), Theme.Warning, FontAwesomeIcon.Pause)
+            : (Loc.T("Executando"), Theme.Success, FontAwesomeIcon.Play);
         var footerH = (running ? 3 : 1) * (size + 6 * S) + 10 * S;
         ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY() + 8 * S, full.Y - footerH));
         ImGui.SetCursorPosX(x);
@@ -436,15 +438,15 @@ public class MainWindow : Window
         Widgets.DrawIconCentered(dl, sp + new Vector2(size / 2), sicon, col);
         ImGui.Dummy(new Vector2(size));
         if (ImGui.IsItemHovered())
-            Widgets.Tooltip(running ? $"{txt}: restam ~{Dur(buyer.Remaining())}" : buyer.DryRun ? "Parado (simulação ligada)" : "Parado");
+            Widgets.Tooltip(running ? $"{txt}: {Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : buyer.DryRun ? Loc.T("Parado (simulação ligada)") : Loc.T("Parado"));
         if (running)
         {
             ImGui.SetCursorPosX(x);
             if (buyer.Paused || buyer.PauseRequested)
-            { if (Widgets.Button("csPause", FontAwesomeIcon.Play, null, ButtonKind.Primary, size, "Continuar")) buyer.Resume(); }
-            else if (Widgets.Button("csPause", FontAwesomeIcon.Pause, null, ButtonKind.Secondary, size, "Pausar")) buyer.Pause();
+            { if (Widgets.Button("csPause", FontAwesomeIcon.Play, null, ButtonKind.Primary, size, Loc.T("Continuar"))) buyer.Resume(); }
+            else if (Widgets.Button("csPause", FontAwesomeIcon.Pause, null, ButtonKind.Secondary, size, Loc.T("Pausar"))) buyer.Pause();
             ImGui.SetCursorPosX(x);
-            if (Widgets.Button("csStop", FontAwesomeIcon.Stop, null, ButtonKind.Danger, size, "Parar")) buyer.Stop();
+            if (Widgets.Button("csStop", FontAwesomeIcon.Stop, null, ButtonKind.Danger, size, Loc.T("Parar"))) buyer.Stop();
         }
     }
 
@@ -456,10 +458,10 @@ public class MainWindow : Window
         Widgets.DrawCard(dl, pos, max);
 
         var running = buyer.State != Step.Idle;
-        var (txt, col, icon) = !running ? ("Parado", Theme.TextMute, FontAwesomeIcon.Stop)
-            : buyer.Paused ? ("Pausado", Theme.Warning, FontAwesomeIcon.Pause)
-            : buyer.PauseRequested ? ("Pausando...", Theme.Warning, FontAwesomeIcon.Pause)
-            : ("Executando", Theme.Success, FontAwesomeIcon.Play);
+        var (txt, col, icon) = !running ? (Loc.T("Parado"), Theme.TextMute, FontAwesomeIcon.Stop)
+            : buyer.Paused ? (Loc.T("Pausado"), Theme.Warning, FontAwesomeIcon.Pause)
+            : buyer.PauseRequested ? (Loc.T("Pausando..."), Theme.Warning, FontAwesomeIcon.Pause)
+            : (Loc.T("Executando"), Theme.Success, FontAwesomeIcon.Play);
 
         var c = pos + new Vector2(24 * S, 30 * S);
         dl.AddCircleFilled(c, 14 * S, col.Alpha(0.15f).U32());
@@ -467,7 +469,7 @@ public class MainWindow : Window
         var x = pos.X + 48 * S;
         var tw = w - 56 * S;
         dl.AddText(new Vector2(x, pos.Y + 12 * S), Theme.Text.U32(), Widgets.Ellipsize(txt, tw));
-        var sub = !running ? (buyer.DryRun ? "simulação ligada" : "pronto para comprar") : $"restam ~{Dur(buyer.Remaining())}";
+        var sub = !running ? (buyer.DryRun ? Loc.T("simulação ligada") : Loc.T("pronto para comprar")) : $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}";
         dl.AddText(new Vector2(x, pos.Y + 32 * S), (buyer.DryRun ? Theme.Warning : Theme.TextMute).U32(), Widgets.Ellipsize(sub, tw));
 
         if (running)
@@ -478,7 +480,7 @@ public class MainWindow : Window
             var bw = (w - 28 * S - 8 * S) / 2;
             DrawPauseButton("sbPause", bw);
             ImGui.SameLine(0, 8 * S);
-            if (Widgets.Button("sbStop", FontAwesomeIcon.Stop, "Parar", ButtonKind.Danger, bw)) buyer.Stop();
+            if (Widgets.Button("sbStop", FontAwesomeIcon.Stop, Loc.T("Parar"), ButtonKind.Danger, bw)) buyer.Stop();
         }
         ImGui.SetCursorScreenPos(pos);
         ImGui.Dummy(new Vector2(w, h));
@@ -488,49 +490,49 @@ public class MainWindow : Window
     {
         if (buyer.Paused || buyer.PauseRequested)
         {
-            if (Widgets.Button(id, FontAwesomeIcon.Play, "Continuar", ButtonKind.Primary, width,
-                    buyer.PauseRequested ? "Cancela a pausa pedida." : "Continua de onde parou.")) buyer.Resume();
+            if (Widgets.Button(id, FontAwesomeIcon.Play, Loc.T("Continuar"), ButtonKind.Primary, width,
+                    buyer.PauseRequested ? Loc.T("Cancela a pausa pedida.") : Loc.T("Continua de onde parou."))) buyer.Resume();
         }
-        else if (Widgets.Button(id, FontAwesomeIcon.Pause, "Pausar", ButtonKind.Secondary, width,
-                     "Pausa no próximo ponto seguro (nunca no meio de uma compra). Continuar retoma de onde parou."))
+        else if (Widgets.Button(id, FontAwesomeIcon.Pause, Loc.T("Pausar"), ButtonKind.Secondary, width,
+                     Loc.T("Pausa no próximo ponto seguro (nunca no meio de uma compra). Continuar retoma de onde parou.")))
             buyer.Pause();
     }
 
     // ===================== Lista =====================
     void DrawList()
     {
-        PageHeader("Lista de compras", "Escolha seu servidor, defina os limites e cole a lista do Teamcraft.");
+        PageHeader(Loc.T("Lista de compras"), Loc.T("Escolha seu servidor, defina os limites e cole a lista do Teamcraft."));
         var worldsReady = Universalis.WorldDc.Count > 0;
 
         Card("##srv", () =>
         {
-            CardTitle("Servidor e limites");
-            if (!worldsReady) { Widgets.Muted(metaLoading ? "Carregando servidores..." : "Servidores indisponíveis. Tentando novamente..."); return; }
+            CardTitle(Loc.T("Servidor e limites"));
+            if (!worldsReady) { Widgets.Muted(metaLoading ? Loc.T("Carregando servidores...") : Loc.T("Servidores indisponíveis. Tentando novamente...")); return; }
             DcCombo(200 * S);
-            Tip("Seu Data Center de origem.");
-            SameLineIf(200 * S + ImGui.CalcTextSize("Mundo").X + 16 * S, 24 * S);
+            Tip(Loc.T("Seu Data Center de origem."));
+            SameLineIf(200 * S + ImGui.CalcTextSize(Loc.T("Mundo")).X + 16 * S, 24 * S);
             using (ImRaii.Disabled(string.IsNullOrEmpty(homeDc)))
                 WorldCombo(200 * S);
-            Tip("Seu mundo de origem. A viagem para ele é gratuita no cálculo; os depósitos de cristais são feitos aqui.");
+            Tip(Loc.T("Seu mundo de origem. A viagem para ele é gratuita no cálculo; os depósitos de cristais são feitos aqui."));
 
-            IntField("Gasto extra máximo por item (gil)", ref maxOverspend, 1_000, 10_000, 200 * S,
-                "Quanto a mais você aceita pagar por comprar pilhas maiores que o necessário.");
-            IntField("Economia mínima por servidor extra (gil)", ref worldPenalty, 5_000, 50_000, 200 * S,
-                "Só visita um servidor extra se ele economizar pelo menos isso. Quanto maior, menos viagens.");
+            IntField(Loc.T("Gasto extra máximo por item (gil)"), ref maxOverspend, 1_000, 10_000, 200 * S,
+                Loc.T("Quanto a mais você aceita pagar por comprar pilhas maiores que o necessário."));
+            IntField(Loc.T("Economia mínima por servidor extra (gil)"), ref worldPenalty, 5_000, 50_000, 200 * S,
+                Loc.T("Só visita um servidor extra se ele economizar pelo menos isso. Quanto maior, menos viagens."));
             ImGui.Dummy(new Vector2(0, 2 * S));
-            Widgets.Toggle("cross", "Incluir outros Data Centers da região (cross-DC)", ref crossDc, "Permite comprar em outros DCs quando compensar.");
+            Widgets.Toggle("cross", Loc.T("Incluir outros Data Centers da região (cross-DC)"), ref crossDc, Loc.T("Permite comprar em outros DCs quando compensar."));
             if (crossDc)
-                IntField("Economia mínima por Data Center extra (gil)", ref dcPenalty, 50_000, 500_000, 200 * S);
+                IntField(Loc.T("Economia mínima por Data Center extra (gil)"), ref dcPenalty, 50_000, 500_000, 200 * S);
             var vend = cfg.UseVendors;
-            if (Widgets.Toggle("vendors", "Comparar com vendedores NPC", ref vend,
-                    "Se um NPC vende o item por gil mais barato que o Market Board, compra no NPC (teleporte + vnavmesh).")) cfg.UseVendors = vend;
+            if (Widgets.Toggle("vendors", Loc.T("Comparar com vendedores NPC"), ref vend,
+                    Loc.T("Se um NPC vende o item por gil mais barato que o Market Board, compra no NPC (teleporte + vnavmesh)."))) cfg.UseVendors = vend;
         });
 
         var lines = input.Split('\n').Count(l => !string.IsNullOrWhiteSpace(l));
         var boxH = Math.Max(160 * S, ImGui.GetContentRegionAvail().Y - 140 * S);   // espaco livre da pagina menos titulo do cartao e botoes
         Card("##lst", () =>
         {
-            CardTitle("Lista do Teamcraft", $"{lines} linha(s). Formato: \"10x Iron Ore\" por linha. Cristais na lista também entram na rota.");
+            CardTitle(Loc.T("Lista do Teamcraft"), Loc.F("{0} linha(s). Formato: “10x Iron Ore” por linha. Cristais na lista também entram na rota.", lines));
             ImGui.PushStyleColor(ImGuiCol.FrameBg, Theme.Bg);
             ImGui.InputTextMultiline("##input", ref input, 16000, new Vector2(-1, boxH));
             ImGui.PopStyleColor();
@@ -538,11 +540,11 @@ public class MainWindow : Window
 
         var ready = !loading && !string.IsNullOrWhiteSpace(input) && !string.IsNullOrEmpty(homeDc) && !string.IsNullOrEmpty(homeWorld) && worldsReady
                     && buyer.State == Step.Idle;
-        if (Widgets.Button("calc", FontAwesomeIcon.Route, loading ? "Calculando..." : "Calcular rota mais barata", ButtonKind.Primary, 0,
-                buyer.State != Step.Idle ? "Espere a execução atual terminar." : null, !ready))
+        if (Widgets.Button("calc", FontAwesomeIcon.Route, loading ? Loc.T("Calculando...") : Loc.T("Calcular rota mais barata"), ButtonKind.Primary, 0,
+                buyer.State != Step.Idle ? Loc.T("Espere a execução atual terminar.") : null, !ready))
             CalculateItems();
-        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Eraser, "Limpar"), 8 * S);
-        if (Widgets.Button("clear", FontAwesomeIcon.Eraser, "Limpar", ButtonKind.Ghost)) { input = ""; status = ""; }
+        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Eraser, Loc.T("Limpar")), 8 * S);
+        if (Widgets.Button("clear", FontAwesomeIcon.Eraser, Loc.T("Limpar"), ButtonKind.Ghost)) { input = ""; status = ""; }
         if (status != "" && planKind == RunKind.Items) { ImGui.PushTextWrapPos(0); Widgets.Dim(status); ImGui.PopTextWrapPos(); }
     }
 
@@ -551,7 +553,7 @@ public class MainWindow : Window
 
     void DcCombo(float width)
     {
-        ImGui.SetNextItemWidth(ComboWidth(width, "Data Center"));
+        ImGui.SetNextItemWidth(ComboWidth(width, Loc.T("Data Center")));
         if (ImGui.BeginCombo("Data Center##dc", string.IsNullOrEmpty(homeDc) ? "Selecione..." : homeDc))
         {
             foreach (var region in Universalis.DcRegion.GroupBy(kv => kv.Value).OrderBy(g => g.Key))
@@ -570,7 +572,7 @@ public class MainWindow : Window
 
     void WorldCombo(float width)
     {
-        ImGui.SetNextItemWidth(ComboWidth(width, "Mundo"));
+        ImGui.SetNextItemWidth(ComboWidth(width, Loc.T("Mundo")));
         if (ImGui.BeginCombo("Mundo##world", string.IsNullOrEmpty(homeWorld) ? "Selecione..." : homeWorld))
         {
             foreach (var wd in Universalis.WorldDc.Where(kv => kv.Value == homeDc).Select(kv => kv.Key).OrderBy(x => x))
@@ -583,12 +585,12 @@ public class MainWindow : Window
     void DrawRoute()
     {
         var running = buyer.State != Step.Idle;
-        PageHeader(planKind == RunKind.Crystals ? "Rota de cristais" : "Rota", "Vendedores, servidores a visitar e o que comprar em cada um.");
+        PageHeader(planKind == RunKind.Crystals ? Loc.T("Rota de cristais") : Loc.T("Rota"), Loc.T("Vendedores, servidores a visitar e o que comprar em cada um."));
 
         if (plan == null)
         {
-            Widgets.EmptyState(FontAwesomeIcon.Route, "Nenhuma rota calculada",
-                "Cole sua lista em Lista (ou defina metas em Cristais) e calcule a rota.", ImGui.GetContentRegionAvail().Y - 60 * S);
+            Widgets.EmptyState(FontAwesomeIcon.Route, Loc.T("Nenhuma rota calculada"),
+                Loc.T("Cole sua lista em Lista (ou defina metas em Cristais) e calcule a rota."), ImGui.GetContentRegionAvail().Y - 60 * S);
             return;
         }
 
@@ -600,18 +602,18 @@ public class MainWindow : Window
         var dcs = stops.Select(s => s.Dc).Distinct().Count();
         long saved = plan.Vendor.Where(v => v.MbCost != long.MaxValue).Sum(v => v.MbCost - v.Vendor.Price * v.Item.Qty);
         KpiRow(
-            (FontAwesomeIcon.Boxes, Theme.Info, "Itens", items.ToString(), plan.Skipped.Count > 0 ? $"{plan.Skipped.Count} fora do plano" : "todos no plano", null),
-            (FontAwesomeIcon.Globe, dcs > 1 ? Theme.Warning : Theme.Accent, "Servidores", stops.Count.ToString(), $"{dcs} Data Center(s)", null),
-            (FontAwesomeIcon.Store, Theme.Violet, "Vendedores NPC", plan.Vendor.Count.ToString(), saved > 0 ? $"economia {FmtGil(saved)}" : "", null),
-            (FontAwesomeIcon.Coins, Theme.Success, "Gil estimado", FmtGil(plan.Cost + plan.VendorCost),
-                running ? $"restam ~{Dur(buyer.Remaining())}" : plan.Deposits.Count > 0 ? $"{plan.Deposits.Count} depósito(s)" : "", null));
+            (FontAwesomeIcon.Boxes, Theme.Info, Loc.T("Itens"), items.ToString(), plan.Skipped.Count > 0 ? Loc.F("{0} fora do plano", plan.Skipped.Count) : Loc.T("todos no plano"), null),
+            (FontAwesomeIcon.Globe, dcs > 1 ? Theme.Warning : Theme.Accent, Loc.T("Servidores"), stops.Count.ToString(), $"{dcs} Data Center(s)", null),
+            (FontAwesomeIcon.Store, Theme.Violet, Loc.T("Vendedores NPC"), plan.Vendor.Count.ToString(), saved > 0 ? Loc.F("economia {0}", FmtGil(saved)) : "", null),
+            (FontAwesomeIcon.Coins, Theme.Success, Loc.T("Gil estimado"), FmtGil(plan.Cost + plan.VendorCost),
+                running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : plan.Deposits.Count > 0 ? Loc.F("{0} depósito(s)", plan.Deposits.Count) : "", null));
 
         if (!ImGui.BeginChild("##stops", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
 
         if (plan.Skipped.Count > 0)
             Card("##skip", () =>
             {
-                CardTitle("Fora do plano", "Não couberam nos limites. No fim da rota o plugin re-checa no Universalis com dados novos.");
+                CardTitle(Loc.T("Fora do plano"), Loc.T("Não couberam nos limites. No fim da rota o plugin re-checa no Universalis com dados novos."));
                 foreach (var (item, reason) in plan.Skipped)
                 {
                     ImGui.TextColored(Theme.Warning, $"{item.Qty}x {item.Name}");
@@ -623,22 +625,22 @@ public class MainWindow : Window
         {
             Card("##vendors", () =>
             {
-                CardTitle("Vendedores NPC", "Comprados primeiro: o preço fixo do NPC sai mais barato (ou igual) que o Market Board.");
+                CardTitle(Loc.T("Vendedores NPC"), Loc.T("Comprados primeiro: o preço fixo do NPC sai mais barato (ou igual) que o Market Board."));
                 bool narrow = Avail < 600 * S;   // estreito: preço vai para baixo do item e o status vira ícone
                 if (!ImGui.BeginTable("##vt", narrow ? 3 : 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
-                ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2f);
-                ImGui.TableSetupColumn("Vendedor", ImGuiTableColumnFlags.WidthStretch, 2.4f);
+                ImGui.TableSetupColumn(Loc.T("Item"), ImGuiTableColumnFlags.WidthStretch, 2f);
+                ImGui.TableSetupColumn(Loc.T("Vendedor"), ImGuiTableColumnFlags.WidthStretch, 2.4f);
                 if (!narrow)
                 {
-                    ImGui.TableSetupColumn("Preço", ImGuiTableColumnFlags.WidthFixed, 90 * S);
-                    ImGui.TableSetupColumn("No Market Board", ImGuiTableColumnFlags.WidthFixed, 120 * S);
+                    ImGui.TableSetupColumn(Loc.T("Preço"), ImGuiTableColumnFlags.WidthFixed, 90 * S);
+                    ImGui.TableSetupColumn(Loc.T("No Market Board"), ImGuiTableColumnFlags.WidthFixed, 120 * S);
                 }
-                ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
+                ImGui.TableSetupColumn(Loc.T("Status"), ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
                 ImGui.TableHeadersRow();
                 foreach (var v in plan.Vendor)
                 {
                     var st = buyer.VendorStatus.GetValueOrDefault(v.Item.Id);
-                    var mb = v.MbCost == long.MaxValue ? "sem estoque" : v.MbCost.ToString("N0");
+                    var mb = v.MbCost == long.MaxValue ? Loc.T("sem estoque") : v.MbCost.ToString("N0");
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn(); Wrap($"{v.Item.Qty:N0}x {v.Item.Name}", StatusColor(st, Theme.Text));
                     if (narrow) Wrap($"{v.Vendor.Price * v.Item.Qty:N0} gil · MB {mb}", Theme.TextMute);
@@ -680,9 +682,9 @@ public class MainWindow : Window
                 using (Plugin.Fonts.Title.Push()) ImGui.TextColored(Theme.Text, stop.World);
                 ImGui.SameLine(0, 10 * S); ImGui.SetCursorPosY(y0 + 3 * S);
                 Widgets.Pill(stop.Dc, stop.Dc == homeDc ? Theme.TextDim : Theme.Warning, stop.Dc == homeDc ? null : FontAwesomeIcon.Plane);
-                if (isCur) { ImGui.SameLine(0, 6 * S); ImGui.SetCursorPosY(y0 + 3 * S); Widgets.Pill("agora", Theme.Accent, FontAwesomeIcon.MapMarkerAlt); }
-                else if (allDone) { ImGui.SameLine(0, 6 * S); ImGui.SetCursorPosY(y0 + 3 * S); Widgets.Pill("concluída", Theme.Success, FontAwesomeIcon.Check); }
-                var right = $"{groups.Count} itens  ·  {stopCost:N0} gil";
+                if (isCur) { ImGui.SameLine(0, 6 * S); ImGui.SetCursorPosY(y0 + 3 * S); Widgets.Pill(Loc.T("agora"), Theme.Accent, FontAwesomeIcon.MapMarkerAlt); }
+                else if (allDone) { ImGui.SameLine(0, 6 * S); ImGui.SetCursorPosY(y0 + 3 * S); Widgets.Pill(Loc.T("concluída"), Theme.Success, FontAwesomeIcon.Check); }
+                var right = Loc.F("{0} itens  ·  {1} gil", groups.Count, stopCost.ToString("N0"));
                 // resumo alinhado à direita só se couber; senão vai para a linha de baixo
                 var rw = ImGui.CalcTextSize(right).X;
                 ImGui.SameLine();
@@ -698,10 +700,10 @@ public class MainWindow : Window
 
                 bool narrow = Avail < 560 * S;   // estreito: total vai para baixo do item e o status vira ícone
                 if (!ImGui.BeginTable($"##t{stop.World}", narrow ? 3 : 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
-                ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2f);
-                ImGui.TableSetupColumn("Ofertas", ImGuiTableColumnFlags.WidthStretch, 3f);
-                if (!narrow) ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 100 * S);
-                ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
+                ImGui.TableSetupColumn(Loc.T("Item"), ImGuiTableColumnFlags.WidthStretch, 2f);
+                ImGui.TableSetupColumn(Loc.T("Ofertas"), ImGuiTableColumnFlags.WidthStretch, 3f);
+                if (!narrow) ImGui.TableSetupColumn(Loc.T("Total"), ImGuiTableColumnFlags.WidthFixed, 100 * S);
+                ImGui.TableSetupColumn(Loc.T("Status"), ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
                 ImGui.TableHeadersRow();
                 foreach (var grp in groups)
                 {
@@ -711,8 +713,8 @@ public class MainWindow : Window
                         ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, Theme.Teal.Alpha(0.10f).U32());
                         ImGui.TableNextColumn();
                         Widgets.Icon(FontAwesomeIcon.Archive, Theme.Teal); ImGui.SameLine();
-                        ImGui.TextColored(Theme.Teal, "Depositar nos retainers");
-                        ImGui.TableNextColumn(); Wrap($"{grp.First().Item.Name} chega ao limite: /li binn, deposita e volta", Theme.TextMute);
+                        ImGui.TextColored(Theme.Teal, Loc.T("Depositar nos retainers"));
+                        ImGui.TableNextColumn(); Wrap(Loc.F("{0} chega ao limite: /li binn, deposita e volta", grp.First().Item.Name), Theme.TextMute);
                         ImGui.TableNextColumn(); if (!narrow) ImGui.TableNextColumn();
                     }
                     var buys = grp.OrderBy(b => b.Offer.Price).ToList();
@@ -760,10 +762,10 @@ public class MainWindow : Window
         if (!iconOnly) { StatusPill(st); return; }
         var (txt, col, icon) = st switch
         {
-            ItemStatus.Done => ("Comprado", Theme.Success, FontAwesomeIcon.Check),
-            ItemStatus.Buying => ("Comprando", Theme.Accent, FontAwesomeIcon.ShoppingCart),
-            ItemStatus.Skipped => ("Pulado", Theme.Danger, FontAwesomeIcon.Forward),
-            _ => ("Pendente", Theme.TextMute, FontAwesomeIcon.Clock)
+            ItemStatus.Done => (Loc.T("Comprado"), Theme.Success, FontAwesomeIcon.Check),
+            ItemStatus.Buying => (Loc.T("Comprando"), Theme.Accent, FontAwesomeIcon.ShoppingCart),
+            ItemStatus.Skipped => (Loc.T("Pulado"), Theme.Danger, FontAwesomeIcon.Forward),
+            _ => (Loc.T("Pendente"), Theme.TextMute, FontAwesomeIcon.Clock)
         };
         Widgets.Icon(icon, col);
         if (ImGui.IsItemHovered()) Widgets.Tooltip(txt);
@@ -773,10 +775,10 @@ public class MainWindow : Window
     {
         var (txt, col, icon) = st switch
         {
-            ItemStatus.Done => ("Comprado", Theme.Success, FontAwesomeIcon.Check),
-            ItemStatus.Buying => ("Comprando", Theme.Accent, FontAwesomeIcon.ShoppingCart),
-            ItemStatus.Skipped => ("Pulado", Theme.Danger, FontAwesomeIcon.Forward),
-            _ => ("Pendente", Theme.TextMute, FontAwesomeIcon.Clock)
+            ItemStatus.Done => (Loc.T("Comprado"), Theme.Success, FontAwesomeIcon.Check),
+            ItemStatus.Buying => (Loc.T("Comprando"), Theme.Accent, FontAwesomeIcon.ShoppingCart),
+            ItemStatus.Skipped => (Loc.T("Pulado"), Theme.Danger, FontAwesomeIcon.Forward),
+            _ => (Loc.T("Pendente"), Theme.TextMute, FontAwesomeIcon.Clock)
         };
         Widgets.Pill(txt, col, icon);
     }
@@ -823,7 +825,7 @@ public class MainWindow : Window
 
     void DrawCrystals()
     {
-        PageHeader("Cristais", "Defina quanto precisa de cada cristal. O plugin soma inventário + retainers, compra só o que falta e deposita nos retainers quando o inventário chega ao limite.");
+        PageHeader(Loc.T("Cristais"), Loc.T("Defina quanto precisa de cada cristal. O plugin soma inventário + retainers, compra só o que falta e deposita nos retainers quando o inventário chega ao limite."));
 
         long need = 0, have = 0, missing = 0;
         foreach (var (id, target) in cfg.CrystalTargets)
@@ -834,11 +836,11 @@ public class MainWindow : Window
         var rets = crystals.Retainers;
         TimeSpan? oldest = rets.Count == 0 ? null : DateTime.UtcNow - rets.Values.Min(r => r.Updated);
         KpiRow(
-            (FontAwesomeIcon.Bullseye, Theme.Accent, "Meta total", need.ToString("N0"), "unidades", need == 0 ? null : (float)have / need),
-            (FontAwesomeIcon.Gem, Theme.Teal, "Faltam comprar", missing.ToString("N0"), $"{CrystalsMissingKinds()} tipo(s)", null),
-            (FontAwesomeIcon.Users, Theme.Info, "Retainers lidos", rets.Count.ToString(),
-                oldest is { } o ? $"mais antigo há {(o.TotalHours >= 1 ? $"{(int)o.TotalHours} h" : $"{(int)o.TotalMinutes} min")}" : "abra-os no sino", null),
-            (FontAwesomeIcon.Box, Theme.Warning, "Limite no inventário", $"{cfg.CrystalCap - buyer.CrystalMargin:N0}", "por tipo", null));
+            (FontAwesomeIcon.Bullseye, Theme.Accent, Loc.T("Meta total"), need.ToString("N0"), Loc.T("unidades"), need == 0 ? null : (float)have / need),
+            (FontAwesomeIcon.Gem, Theme.Teal, Loc.T("Faltam comprar"), missing.ToString("N0"), Loc.F("{0} tipo(s)", CrystalsMissingKinds()), null),
+            (FontAwesomeIcon.Users, Theme.Info, Loc.T("Retainers lidos"), rets.Count.ToString(),
+                oldest is { } o ? Loc.F("mais antigo há {0}", o.TotalHours >= 1 ? $"{(int)o.TotalHours} h" : $"{(int)o.TotalMinutes} min") : Loc.T("abra-os no sino"), null),
+            (FontAwesomeIcon.Box, Theme.Warning, Loc.T("Limite no inventário"), $"{cfg.CrystalCap - buyer.CrystalMargin:N0}", Loc.T("por tipo"), null));
 
         // larga: tabela à esquerda e retainers à direita; estreita: tudo em uma coluna
         bool twoCols = ImGui.GetContentRegionAvail().X >= 860 * S;
@@ -866,15 +868,15 @@ public class MainWindow : Window
     {
         Card("##crysTable", DrawCrystalTable);
         bool ready = !loading && buyer.State == Step.Idle && missing > 0 && !string.IsNullOrEmpty(homeDc) && !string.IsNullOrEmpty(homeWorld) && Universalis.WorldDc.Count > 0;
-        if (Widgets.Button("calcCrys", FontAwesomeIcon.Route, loading ? "Calculando..." : "Calcular rota de cristais", ButtonKind.Primary, 0,
-                string.IsNullOrEmpty(homeWorld) ? "Escolha o mundo de origem na página Lista." : null, !ready))
+        if (Widgets.Button("calcCrys", FontAwesomeIcon.Route, loading ? Loc.T("Calculando...") : "Calcular rota de cristais", ButtonKind.Primary, 0,
+                string.IsNullOrEmpty(homeWorld) ? Loc.T("Escolha o mundo de origem na página Lista.") : null, !ready))
             CalculateCrystals();
-        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.FileImport, "Importar da lista"), 8 * S);
-        if (Widgets.Button("importCrys", FontAwesomeIcon.FileImport, "Importar da lista", ButtonKind.Secondary, 0,
-                "Copia as linhas de cristais da lista colada na página Lista para as metas."))
+        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.FileImport, Loc.T("Importar da lista")), 8 * S);
+        if (Widgets.Button("importCrys", FontAwesomeIcon.FileImport, Loc.T("Importar da lista"), ButtonKind.Secondary, 0,
+                Loc.T("Copia as linhas de cristais da lista colada na página Lista para as metas.")))
             ImportCrystalsFromList();
-        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Eraser, "Zerar metas"), 8 * S);
-        if (Widgets.Button("zeroCrys", FontAwesomeIcon.Eraser, "Zerar metas", ButtonKind.Ghost)) cfg.CrystalTargets.Clear();
+        SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Eraser, Loc.T("Zerar metas")), 8 * S);
+        if (Widgets.Button("zeroCrys", FontAwesomeIcon.Eraser, Loc.T("Zerar metas"), ButtonKind.Ghost)) cfg.CrystalTargets.Clear();
         if (status != "" && planKind == RunKind.Crystals) { ImGui.PushTextWrapPos(0); Widgets.Dim(status); ImGui.PopTextWrapPos(); }
     }
 
@@ -883,11 +885,11 @@ public class MainWindow : Window
         Card("##rets", DrawRetainers);
         Card("##crysHow", () =>
         {
-            CardTitle("Como funciona");
+            CardTitle(Loc.T("Como funciona"));
             ImGui.PushTextWrapPos(0);
-            Widgets.Dim("1. Abra cada retainer uma vez no sino: o plugin lê os cristais dele.");
-            Widgets.Dim("2. Defina as metas e calcule a rota. Os pontos de depósito aparecem na Rota.");
-            Widgets.Dim("3. Antes de uma pilha passar do limite, o plugin usa /li binn (pousada + sino do mundo de origem), deposita nos retainers com espaço e volta para a rota.");
+            Widgets.Dim(Loc.T("1. Abra cada retainer uma vez no sino: o plugin lê os cristais dele."));
+            Widgets.Dim(Loc.T("2. Defina as metas e calcule a rota. Os pontos de depósito aparecem na Rota."));
+            Widgets.Dim(Loc.T("3. Antes de uma pilha passar do limite, o plugin usa /li binn (pousada + sino do mundo de origem), deposita nos retainers com espaço e volta para a rota."));
             ImGui.PopTextWrapPos();
         });
     }
@@ -896,7 +898,7 @@ public class MainWindow : Window
     // (continuam na dica do Total), e em janelas bem estreitas o nome vira só o ícone.
     void DrawCrystalTable()
     {
-        CardTitle("Metas por cristal", "Deixe 0 no que não precisa.");
+        CardTitle(Loc.T("Metas por cristal"), Loc.T("Deixe 0 no que não precisa."));
         var avail = Avail;
         bool showSplit = avail >= 600 * S;
         bool showName = avail >= 380 * S;
@@ -907,15 +909,15 @@ public class MainWindow : Window
         var firstW = icon + (showName ? 8 * S + nameW : 0) + 4 * S;
 
         if (!ImGui.BeginTable("##ct", showSplit ? 6 : 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
-        ImGui.TableSetupColumn(showName ? "Cristal" : "", ImGuiTableColumnFlags.WidthFixed, firstW);
-        ImGui.TableSetupColumn("Meta", ImGuiTableColumnFlags.WidthStretch, 1.5f);
+        ImGui.TableSetupColumn(showName ? Loc.T("Cristal") : "", ImGuiTableColumnFlags.WidthFixed, firstW);
+        ImGui.TableSetupColumn(Loc.T("Meta"), ImGuiTableColumnFlags.WidthStretch, 1.5f);
         if (showSplit)
         {
-            ImGui.TableSetupColumn("Inventário", ImGuiTableColumnFlags.WidthStretch, 1f);
-            ImGui.TableSetupColumn("Retainers", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn(Loc.T("Inventário"), ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn(Loc.T("Retainers"), ImGuiTableColumnFlags.WidthStretch, 1f);
         }
-        ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthStretch, 1f);
-        ImGui.TableSetupColumn("Faltam", ImGuiTableColumnFlags.WidthStretch, 1f);
+        ImGui.TableSetupColumn(Loc.T("Total"), ImGuiTableColumnFlags.WidthStretch, 1f);
+        ImGui.TableSetupColumn(Loc.T("Faltam"), ImGuiTableColumnFlags.WidthStretch, 1f);
         ImGui.TableHeadersRow();
         var items = Plugin.Data.GetExcelSheet<Item>();
         for (int tier = 0; tier < 3; tier++)
@@ -953,7 +955,7 @@ public class MainWindow : Window
                 }
                 ImGui.TableNextColumn(); ImGui.AlignTextToFramePadding();
                 ImGui.TextColored(!showSplit && inv >= cfg.CrystalCap ? Theme.Warning : Theme.Text, tot.ToString("N0"));
-                if (!showSplit && ImGui.IsItemHovered()) Widgets.Tooltip($"Inventário: {inv:N0}\nRetainers: {ret:N0}");
+                if (!showSplit && ImGui.IsItemHovered()) Widgets.Tooltip(Loc.F("Inventário: {0}\nRetainers: {1}", inv.ToString("N0"), ret.ToString("N0")));
                 ImGui.TableNextColumn(); ImGui.AlignTextToFramePadding();
                 if (target == 0) Widgets.Muted("—");
                 else if (miss == 0) Widgets.Pill("ok", Theme.Success, FontAwesomeIcon.Check);
@@ -966,18 +968,18 @@ public class MainWindow : Window
     void DrawRetainers()
     {
         var rets = crystals.Retainers;
-        CardTitle("Retainers", rets.Count == 0 ? "Nenhum lido ainda: abra cada um no sino." : "Cristais lidos da última vez que cada um foi aberto.");
+        CardTitle(Loc.T("Retainers"), rets.Count == 0 ? Loc.T("Nenhum lido ainda: abra cada um no sino.") : Loc.T("Cristais lidos da última vez que cada um foi aberto."));
         ulong? forget = null;
         foreach (var (rid, r) in rets.OrderBy(kv => kv.Value.Name))
         {
             var total = r.Counts.Values.Sum();
             var age = DateTime.UtcNow - r.Updated;
-            var ageText = age.TotalMinutes < 2 ? "agora" : age.TotalHours < 1 ? $"há {(int)age.TotalMinutes} min" : age.TotalDays < 1 ? $"há {(int)age.TotalHours} h" : $"há {(int)age.TotalDays} d";
+            var ageText = age.TotalMinutes < 2 ? Loc.T("agora") : age.TotalHours < 1 ? Loc.F("há {0} min", (int)age.TotalMinutes) : age.TotalDays < 1 ? Loc.F("há {0} h", (int)age.TotalHours) : Loc.F("há {0} d", (int)age.TotalDays);
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(r.Name);
             ImGui.SameLine(); Widgets.Muted($"{total:N0} · {ageText}");
             ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - ImGui.GetFrameHeight());
-            if (Widgets.Button($"fr{rid}", FontAwesomeIcon.TrashAlt, null, ButtonKind.Ghost, 0, "Esquecer este retainer (volta quando você abrir de novo)")) forget = rid;
+            if (Widgets.Button($"fr{rid}", FontAwesomeIcon.TrashAlt, null, ButtonKind.Ghost, 0, Loc.T("Esquecer este retainer (volta quando você abrir de novo)"))) forget = rid;
         }
         if (forget is { } f) crystals.Forget(f);
     }
@@ -989,79 +991,79 @@ public class MainWindow : Window
         foreach (var g in parsed.Where(p => CrystalTracker.IsCrystal(p.Id)).GroupBy(p => p.Id))
         { cfg.CrystalTargets[g.Key] = g.Sum(x => x.Qty); n++; }
         planKind = RunKind.Crystals;
-        status = n == 0 ? "Nenhum cristal na lista." : $"{n} cristal(is) importado(s) da lista.";
+        status = n == 0 ? Loc.T("Nenhum cristal na lista.") : Loc.F("{0} cristal(is) importado(s) da lista.", n);
     }
 
     // ===================== Execucao =====================
     void DrawRun()
     {
-        PageHeader("Execução", "Acompanhe, pause e continue a compra.");
+        PageHeader(Loc.T("Execução"), Loc.T("Acompanhe, pause e continue a compra."));
         var running = buyer.State != Step.Idle;
         var progs = buyer.Progress.Values.ToList();
         int needU = progs.Sum(p => p.Need), boughtU = progs.Sum(p => Math.Min(p.Bought, p.Need));
         long spent = progs.Sum(p => p.Spent);
         KpiRow(
-            (FontAwesomeIcon.ChartPie, Theme.Accent, "Progresso", needU == 0 ? "—" : $"{100.0 * boughtU / needU:0}%", $"{boughtU:N0}/{needU:N0}", needU == 0 ? null : (float)boughtU / needU),
-            (FontAwesomeIcon.Coins, Theme.Success, "Gil gasto", FmtGil(spent), plan != null ? $"de ~{FmtGil(plan.Cost + plan.VendorCost)}" : "", null),
-            (FontAwesomeIcon.Clock, Theme.Info, "Tempo", Dur(buyer.Elapsed), running ? $"restam ~{Dur(buyer.Remaining())}" : "", null),
-            (FontAwesomeIcon.Archive, Theme.Teal, "Depósitos", buyer.Deposits.ToString(), buyer.PlannedDeposits > 0 ? $"de ~{buyer.PlannedDeposits} previstos" : "", null));
+            (FontAwesomeIcon.ChartPie, Theme.Accent, Loc.T("Progresso"), needU == 0 ? "—" : $"{100.0 * boughtU / needU:0}%", $"{boughtU:N0}/{needU:N0}", needU == 0 ? null : (float)boughtU / needU),
+            (FontAwesomeIcon.Coins, Theme.Success, Loc.T("Gil gasto"), FmtGil(spent), plan != null ? Loc.F("de ~{0}", FmtGil(plan.Cost + plan.VendorCost)) : "", null),
+            (FontAwesomeIcon.Clock, Theme.Info, Loc.T("Tempo"), Dur(buyer.Elapsed), running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : "", null),
+            (FontAwesomeIcon.Archive, Theme.Teal, Loc.T("Depósitos"), buyer.Deposits.ToString(), buyer.PlannedDeposits > 0 ? Loc.F("de ~{0} previstos", buyer.PlannedDeposits) : "", null));
 
         Card("##now", () =>
         {
-            var (txt, col) = !running ? ("Parado", Theme.TextMute)
-                : buyer.Paused ? ("Pausado", Theme.Warning)
-                : buyer.PauseRequested ? ("Pausando no próximo ponto seguro...", Theme.Warning)
+            var (txt, col) = !running ? (Loc.T("Parado"), Theme.TextMute)
+                : buyer.Paused ? (Loc.T("Pausado"), Theme.Warning)
+                : buyer.PauseRequested ? (Loc.T("Pausando no próximo ponto seguro..."), Theme.Warning)
                 : (StepText(buyer.State), Theme.Success);
             Widgets.FontText(Plugin.Fonts.Title, txt, col);
             if (buyer.CurrentLabel != "") Widgets.Dim(buyer.CurrentLabel);
-            else Widgets.Muted(running ? "Preparando..." : plan == null ? "Calcule uma rota para começar." : "Pronto para começar.");
+            else Widgets.Muted(running ? Loc.T("Preparando...") : plan == null ? Loc.T("Calcule uma rota para começar.") : Loc.T("Pronto para começar."));
             if (buyer.Summary != "") ImGui.TextColored(Theme.Accent, buyer.Summary);
-            if (running) Widgets.Muted($"Termina por volta de {DateTime.Now + buyer.Remaining():HH:mm}");
+            if (running) Widgets.Muted(Loc.F("Termina por volta de {0}", (DateTime.Now + buyer.Remaining()).ToString("HH:mm")));
             ImGui.Dummy(new Vector2(0, 4 * S));
 
             if (!running)
             {
                 var canStart = plan != null && (plan.Stops.Count > 0 || plan.Vendor.Count > 0);
-                if (Widgets.Button("start", FontAwesomeIcon.Play, buyer.DryRun ? "Iniciar simulação" : "Iniciar compra", ButtonKind.Primary, 200 * S,
-                        canStart ? null : "Calcule uma rota primeiro.", !canStart))
+                if (Widgets.Button("start", FontAwesomeIcon.Play, buyer.DryRun ? Loc.T("Iniciar simulação") : Loc.T("Iniciar compra"), ButtonKind.Primary, 200 * S,
+                        canStart ? null : Loc.T("Calcule uma rota primeiro."), !canStart))
                     StartRun();
             }
             else
             {
                 DrawPauseButton("runPause", 160 * S);
                 SameLineIf(120 * S, 8 * S);
-                if (Widgets.Button("runStop", FontAwesomeIcon.Stop, "Parar", ButtonKind.Danger, 120 * S, "Para de vez (não dá para continuar depois).")) buyer.Stop();
+                if (Widgets.Button("runStop", FontAwesomeIcon.Stop, Loc.T("Parar"), ButtonKind.Danger, 120 * S, Loc.T("Para de vez (não dá para continuar depois)."))) buyer.Stop();
             }
-            var dryLabel = "Simulação (não compra nada)";
+            var dryLabel = Loc.T("Simulação (não compra nada)");
             var btnH = ImGui.GetItemRectSize().Y;
             SameLineIf(ImGui.CalcTextSize(dryLabel).X + 50 * S, 18 * S);
             if (ImGui.GetCursorPosX() > ImGui.GetStyle().WindowPadding.X + 1) ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (btnH - 18 * S) / 2);
             var dry = buyer.DryRun;
             using (ImRaii.Disabled(running))
-                if (Widgets.Toggle("dry", "Simulação (não compra nada)", ref dry, "Percorre a rota sem comprar. Desligada por padrão.")) buyer.DryRun = dry;
+                if (Widgets.Toggle("dry", Loc.T("Simulação (não compra nada)"), ref dry, Loc.T("Percorre a rota sem comprar. Desligada por padrão."))) buyer.DryRun = dry;
         }, running ? (buyer.Paused ? Theme.Warning : Theme.Success) : null);
 
         if (progs.Count == 0) return;
         if (!ImGui.BeginChild("##progs", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
         Card("##items", () =>
         {
-            CardTitle("Itens");
+            CardTitle(Loc.T("Itens"));
             bool narrow = Avail < 600 * S;   // estreito: gil e origem vão para baixo do nome, status vira ícone
             if (!ImGui.BeginTable("##pt", narrow ? 3 : 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2f);
-            ImGui.TableSetupColumn("Comprado", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+            ImGui.TableSetupColumn(Loc.T("Item"), ImGuiTableColumnFlags.WidthStretch, 2f);
+            ImGui.TableSetupColumn(Loc.T("Comprado"), ImGuiTableColumnFlags.WidthStretch, 1.6f);
             if (!narrow)
             {
-                ImGui.TableSetupColumn("Gil", ImGuiTableColumnFlags.WidthFixed, 100 * S);
-                ImGui.TableSetupColumn("Onde", ImGuiTableColumnFlags.WidthFixed, 110 * S);
+                ImGui.TableSetupColumn(Loc.T("Gil"), ImGuiTableColumnFlags.WidthFixed, 100 * S);
+                ImGui.TableSetupColumn(Loc.T("Onde"), ImGuiTableColumnFlags.WidthFixed, 110 * S);
             }
-            ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
+            ImGui.TableSetupColumn(Loc.T("Status"), ImGuiTableColumnFlags.WidthFixed, StatusColW(narrow));
             ImGui.TableHeadersRow();
             foreach (var p in progs.OrderBy(p => p.Bought >= p.Need).ThenBy(p => p.Name))
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn(); Wrap(p.Name, Theme.Text);
-                if (narrow) Widgets.Muted($"{p.Spent:N0} gil · {(p.Vendor ? "vendedor" : "Market Board")}");
+                if (narrow) Widgets.Muted($"{p.Spent:N0} gil · {(p.Vendor ? Loc.T("vendedor") : Loc.T("Market Board"))}");
                 ImGui.TableNextColumn();
                 var y = ImGui.GetCursorPosY();
                 var count = $"{p.Bought:N0}/{p.Need:N0}";
@@ -1076,7 +1078,7 @@ public class MainWindow : Window
                 if (!narrow)
                 {
                     ImGui.TableNextColumn(); ImGui.TextUnformatted(p.Spent.ToString("N0"));
-                    ImGui.TableNextColumn(); Widgets.Muted(p.Vendor ? "vendedor" : "Market Board");
+                    ImGui.TableNextColumn(); Widgets.Muted(p.Vendor ? Loc.T("vendedor") : Loc.T("Market Board"));
                 }
                 ImGui.TableNextColumn();
                 StatusCell(p.Bought >= p.Need ? ItemStatus.Done : p.Skipped ? ItemStatus.Skipped : ItemStatus.Pending, narrow);
@@ -1088,14 +1090,14 @@ public class MainWindow : Window
 
     static string StepText(Step s) => s switch
     {
-        Step.Travel => "Viajando para o mundo",
-        Step.Search => "Indo até o Market Board",
-        Step.Buying => "Pesquisando e comprando",
-        Step.Confirm => "Confirmando a compra",
-        Step.Replan => "Re-checando o que faltou",
-        Step.Vendor => "Comprando de vendedores NPC",
-        Step.Deposit => "Depositando cristais nos retainers",
-        _ => "Executando"
+        Step.Travel => Loc.T("Viajando para o mundo"),
+        Step.Search => Loc.T("Indo até o Market Board"),
+        Step.Buying => Loc.T("Pesquisando e comprando"),
+        Step.Confirm => Loc.T("Confirmando a compra"),
+        Step.Replan => Loc.T("Re-checando o que faltou"),
+        Step.Vendor => Loc.T("Comprando de vendedores NPC"),
+        Step.Deposit => Loc.T("Depositando cristais nos retainers"),
+        _ => Loc.T("Executando")
     };
 
     void StartRun()
@@ -1120,7 +1122,7 @@ public class MainWindow : Window
         int min = r.MinMs;
         ImGui.SetNextItemWidth(120 * S);
         if (ImGui.InputInt("##min" + id, ref min, 100, 500)) { r.MinMs = Math.Max(0, min); if (r.MaxMs < r.MinMs) r.MaxMs = r.MinMs; }
-        ImGui.SameLine(); Widgets.Muted("até"); ImGui.SameLine();
+        ImGui.SameLine(); Widgets.Muted(Loc.T("até")); ImGui.SameLine();
         int max = r.MaxMs;
         ImGui.SetNextItemWidth(120 * S);
         if (ImGui.InputInt("##max" + id, ref max, 100, 500)) r.MaxMs = Math.Max(r.MinMs, max);
@@ -1129,64 +1131,64 @@ public class MainWindow : Window
 
     void DrawSettings()
     {
-        PageHeader("Configurações", "Tudo é salvo automaticamente.");
+        PageHeader(Loc.T("Configurações"), Loc.T("Tudo é salvo automaticamente."));
         if (!ImGui.BeginChild("##set", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
 
         Card("##look", DrawAppearance, Theme.Accent);
 
         Card("##limits", () =>
         {
-            CardTitle("Limites de preço");
+            CardTitle(Loc.T("Limites de preço"));
             var tol = (buyer.Tolerance - 1f) * 100f;
-            if (Labeled("Tolerância de preço por unidade (%)", 240 * S, id => ImGui.SliderFloat(id, ref tol, 0, 50),
-                    "O plugin ignora ofertas acima do preço planejado mais esta tolerância.")) buyer.Tolerance = 1f + tol / 100f;
+            if (Labeled(Loc.T("Tolerância de preço por unidade (%)"), 240 * S, id => ImGui.SliderFloat(id, ref tol, 0, 50),
+                    Loc.T("O plugin ignora ofertas acima do preço planejado mais esta tolerância."))) buyer.Tolerance = 1f + tol / 100f;
             var max = buyer.MaxGilPerItem;
-            if (IntField("Teto de gil por unidade", ref max, 10_000, 100_000, 240 * S, "Nunca compra uma unidade acima deste valor.")) buyer.MaxGilPerItem = max;
+            if (IntField(Loc.T("Teto de gil por unidade"), ref max, 10_000, 100_000, 240 * S, Loc.T("Nunca compra uma unidade acima deste valor."))) buyer.MaxGilPerItem = max;
         });
 
         Card("##recheck", () =>
         {
-            CardTitle("Itens pulados", "No fim da compra, todos os itens que faltaram (inclusive os pulados) são re-checados de uma vez no Universalis, com dados novos, pelo mais barato entre os mundos.");
+            CardTitle(Loc.T("Itens pulados"), Loc.T("No fim da compra, todos os itens que faltaram (inclusive os pulados) são re-checados de uma vez no Universalis, com dados novos, pelo mais barato entre os mundos."));
             var rp = buyer.MaxReplans;
-            if (Labeled("Re-checagens no fim da rota", 240 * S, id => ImGui.SliderInt(id, ref rp, 0, 6))) buyer.MaxReplans = rp;
+            if (Labeled(Loc.T("Re-checagens no fim da rota"), 240 * S, id => ImGui.SliderInt(id, ref rp, 0, 6))) buyer.MaxReplans = rp;
         });
 
         Card("##crys", () =>
         {
-            CardTitle("Cristais");
+            CardTitle(Loc.T("Cristais"));
             var margin = buyer.CrystalMargin;
-            if (IntField("Folga antes do limite de 9.999", ref margin, 100, 1000, 240 * S,
-                    "Deposita quando faltar menos que isso para o limite. 0 = usa o limite inteiro.")) buyer.CrystalMargin = Math.Min(margin, 9000);
+            if (IntField(Loc.T("Folga antes do limite de 9.999"), ref margin, 100, 1000, 240 * S,
+                    Loc.T("Deposita quando faltar menos que isso para o limite. 0 = usa o limite inteiro."))) buyer.CrystalMargin = Math.Min(margin, 9000);
         });
 
         Card("##delays", () =>
         {
-            CardTitle("Atrasos entre ações", "Cada ação espera um tempo sorteado entre o mínimo e o máximo.");
+            CardTitle(Loc.T("Atrasos entre ações"), Loc.T("Cada ação espera um tempo sorteado entre o mínimo e o máximo."));
             var use = buyer.UseDelays;
-            if (Widgets.Toggle("useDelays", "Usar atrasos aleatórios", ref use)) buyer.UseDelays = use;
+            if (Widgets.Toggle("useDelays", Loc.T("Usar atrasos aleatórios"), ref use)) buyer.UseDelays = use;
             ImGui.Dummy(new Vector2(0, 2 * S));
             using (ImRaii.Disabled(!buyer.UseDelays))
             {
-                DelayRow("Entre mundos", "Espera ao terminar uma parada, antes de viajar para o próximo mundo.", buyer.WorldDelay, "world");
-                DelayRow("Pesquisar item", "Espera antes de digitar a busca e antes de escolher o item na lista.", buyer.SearchDelay, "search");
-                DelayRow("Comprar item", "Espera antes de clicar na oferta e antes de confirmar o \"Sim\".", buyer.BuyDelay, "buy");
+                DelayRow(Loc.T("Entre mundos"), Loc.T("Espera ao terminar uma parada, antes de viajar para o próximo mundo."), buyer.WorldDelay, "world");
+                DelayRow(Loc.T("Pesquisar item"), Loc.T("Espera antes de digitar a busca e antes de escolher o item na lista."), buyer.SearchDelay, "search");
+                DelayRow(Loc.T("Comprar item"), "Espera antes de clicar na oferta e antes de confirmar o “Sim”.", buyer.BuyDelay, "buy");
             }
         });
 
         Card("##about", () =>
         {
-            CardTitle("Comandos e créditos");
-            foreach (var (cmd, what) in new[] { ("/tcbuy", "abre ou fecha esta janela"), ("/tcbuy pause", "pausa ou continua"),
-                                                ("/tcbuy stop", "para a execução"), ("/tcbuy dry", "liga/desliga a simulação") })
+            CardTitle(Loc.T("Comandos e créditos"));
+            foreach (var (cmd, what) in new[] { ("/tcbuy", Loc.T("abre ou fecha esta janela")), ("/tcbuy pause", Loc.T("pausa ou continua")),
+                                                ("/tcbuy stop", Loc.T("para a execução")), ("/tcbuy dry", Loc.T("liga/desliga a simulação")) })
             {
                 ImGui.TextUnformatted(cmd);
                 if (Avail >= 140 * S + ImGui.CalcTextSize(what).X) { ImGui.SameLine(140 * S); Widgets.Muted(what); }
                 else { ImGui.Indent(12 * S); Widgets.Muted(what); ImGui.Unindent(12 * S); }   // estreito: descrição embaixo
             }
             ImGui.Dummy(new Vector2(0, 4 * S));
-            Wrap("Preços: Universalis. Viagem: Lifestream. Caminhada até vendedores: vnavmesh.", Theme.TextMute);
+            Wrap(Loc.T("Preços: Universalis. Viagem: Lifestream. Caminhada até vendedores: vnavmesh."), Theme.TextMute);
             var log = buyer.LogCallbacks;
-            if (Widgets.Toggle("log", "Diagnóstico: gravar callbacks em tcbuy-callbacks.txt (Área de Trabalho)", ref log)) buyer.LogCallbacks = log;
+            if (Widgets.Toggle("log", Loc.T("Diagnóstico: gravar callbacks em tcbuy-callbacks.txt (Área de Trabalho)"), ref log)) buyer.LogCallbacks = log;
         });
         ImGui.EndChild();
     }
@@ -1202,36 +1204,42 @@ public class MainWindow : Window
 
     void DrawAppearance()
     {
-        CardTitle("Aparência", "Muda na hora e fica salvo.");
+        CardTitle(Loc.T("Aparência"), Loc.T("Muda na hora e fica salvo."));
+
+        Widgets.Dim(Loc.T("Idioma"));
+        if (Widgets.Button("langEn", null, "English", cfg.Language == "en" ? ButtonKind.Primary : ButtonKind.Secondary)) cfg.Language = "en";
+        SameLineIf(Widgets.ButtonWidth(null, "Português (Brasil)"), 6 * S);
+        if (Widgets.Button("langPt", null, "Português (Brasil)", cfg.Language == "pt-BR" ? ButtonKind.Primary : ButtonKind.Secondary)) cfg.Language = "pt-BR";
+        ImGui.Dummy(new Vector2(0, 6 * S));
 
         // cor de destaque
-        Widgets.Dim("Cor de destaque");
+        Widgets.Dim(Loc.T("Cor de destaque"));
         Swatches("acc", Theme.AccentPresets, cfg.AccentColor, c => cfg.AccentColor = c);
         CustomColor("accCustom", cfg.AccentColor, c => cfg.AccentColor = c);
         ImGui.Dummy(new Vector2(0, 2 * S));
 
         // fundo
-        Widgets.Dim("Fundo");
+        Widgets.Dim(Loc.T("Fundo"));
         Swatches("bg", Theme.BackgroundPresets, cfg.BackgroundColor, c => cfg.BackgroundColor = c);
         CustomColor("bgCustom", cfg.BackgroundColor, c => cfg.BackgroundColor = c);
         ImGui.Dummy(new Vector2(0, 2 * S));
 
         var op = cfg.WindowOpacity * 100f;
-        if (Labeled("Opacidade da janela (%)", 240 * S, id => ImGui.SliderFloat(id, ref op, 50, 100, "%.0f"),
-                "Deixa o fundo da janela transparente para ver o jogo atrás.")) cfg.WindowOpacity = op / 100f;
+        if (Labeled(Loc.T("Opacidade da janela (%)"), 240 * S, id => ImGui.SliderFloat(id, ref op, 50, 100, "%.0f"),
+                Loc.T("Deixa o fundo da janela transparente para ver o jogo atrás."))) cfg.WindowOpacity = op / 100f;
 
         // tamanho do texto e da interface
         ImGui.Dummy(new Vector2(0, 2 * S));
-        Widgets.Dim("Tamanho do texto e da interface");
+        Widgets.Dim(Loc.T("Tamanho do texto e da interface"));
         for (int i = 0; i < SizePresets.Length; i++)
         {
             var (label, value) = SizePresets[i];
-            if (i > 0) SameLineIf(Widgets.ButtonWidth(null, label), 6 * S);
+            if (i > 0) SameLineIf(Widgets.ButtonWidth(null, Loc.T(label)), 6 * S);
             var on = Math.Abs(cfg.UiScale - value) < 0.01f;
-            if (Widgets.Button("sz" + label, null, label, on ? ButtonKind.Primary : ButtonKind.Secondary)) { cfg.UiScale = value; pendingScale = null; }
+            if (Widgets.Button("sz" + label, null, Loc.T(label), on ? ButtonKind.Primary : ButtonKind.Secondary)) { cfg.UiScale = value; pendingScale = null; }
         }
         var pct = (pendingScale ?? cfg.UiScale) * 100f;
-        Labeled("Ajuste fino (%)", 240 * S, id =>
+        Labeled(Loc.T("Ajuste fino (%)"), 240 * S, id =>
         {
             var changed = ImGui.SliderFloat(id, ref pct, 70, 160, "%.0f%%");
             if (ImGui.IsItemActive()) pendingScale = pct / 100f;
@@ -1241,22 +1249,22 @@ public class MainWindow : Window
                 pendingScale = null;
             }
             return changed;
-        }, "Arraste e solte: o tamanho muda quando você solta.");
+        }, Loc.T("Arraste e solte: o tamanho muda quando você solta."));
 
         // barra lateral
         ImGui.Dummy(new Vector2(0, 2 * S));
-        Widgets.Dim("Barra lateral");
+        Widgets.Dim(Loc.T("Barra lateral"));
         for (int i = 0; i < SidebarModes.Length; i++)
         {
             var (mode, icon, label) = SidebarModes[i];
-            if (i > 0) SameLineIf(Widgets.ButtonWidth(icon, label), 6 * S);
+            if (i > 0) SameLineIf(Widgets.ButtonWidth(icon, Loc.T(label)), 6 * S);
             var on = cfg.SidebarMode == mode;
-            if (Widgets.Button("sb" + mode, icon, label, on ? ButtonKind.Primary : ButtonKind.Secondary, 0,
-                    mode == "auto" ? "Vira só ícones quando a janela fica estreita." : null)) cfg.SidebarMode = mode;
+            if (Widgets.Button("sb" + mode, icon, Loc.T(label), on ? ButtonKind.Primary : ButtonKind.Secondary, 0,
+                    mode == "auto" ? Loc.T("Vira só ícones quando a janela fica estreita.") : null)) cfg.SidebarMode = mode;
         }
 
         ImGui.Dummy(new Vector2(0, 4 * S));
-        if (Widgets.Button("lookReset", FontAwesomeIcon.Undo, "Restaurar padrão", ButtonKind.Ghost))
+        if (Widgets.Button("lookReset", FontAwesomeIcon.Undo, Loc.T("Restaurar padrão"), ButtonKind.Ghost))
         {
             var d = new Configuration();
             cfg.AccentColor = d.AccentColor; cfg.BackgroundColor = d.BackgroundColor;
@@ -1276,7 +1284,7 @@ public class MainWindow : Window
             var pos = ImGui.GetCursorScreenPos();
             if (ImGui.InvisibleButton($"##{id}{i}", new Vector2(d))) set(presets[i].Rgb);
             var hovered = ImGui.IsItemHovered();
-            if (hovered) Widgets.Tooltip(presets[i].Name);
+            if (hovered) Widgets.Tooltip(Loc.T(presets[i].Name));
             var c = pos + new Vector2(d / 2);
             var col = Theme.Hex(presets[i].Rgb);
             dl.AddCircleFilled(c, d / 2 - 3 * S, col.U32());
@@ -1294,8 +1302,8 @@ public class MainWindow : Window
         var rgb = new Vector3(v.X, v.Y, v.Z);
         if (ImGui.ColorEdit3("##" + id, ref rgb, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel | ImGuiColorEditFlags.NoAlpha))
             set(Theme.ToRgb(new Vector4(rgb, 1)));
-        Tip("Escolher outra cor");
-        ImGui.SameLine(0, 6 * S); ImGui.AlignTextToFramePadding(); Widgets.Muted("outra");
+        Tip(Loc.T("Escolher outra cor"));
+        ImGui.SameLine(0, 6 * S); ImGui.AlignTextToFramePadding(); Widgets.Muted(Loc.T("outra"));
     }
 
     // ===================== calculo =====================
@@ -1304,26 +1312,26 @@ public class MainWindow : Window
         loading = true; planKind = RunKind.Items;
         try
         {
-            status = "Consultando Universalis...";
+            status = Loc.T("Consultando Universalis...");
             var parsed = TeamcraftParser.Parse(input, Plugin.Data.GetExcelSheet<Item>());
             await Universalis.LoadMeta();
-            if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = $"DC '{homeDc}' não encontrado."; return; }
+            if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = Loc.F("DC '{0}' não encontrado.", homeDc); return; }
             var scope = crossDc ? region : homeDc;
             var offers = await Universalis.Fetch(scope, parsed);
             Func<uint, VendorOffer?>? vendorFor = null;
             if (cfg.UseVendors)
             {
-                status = "Procurando vendedores NPC...";
+                status = Loc.T("Procurando vendedores NPC...");
                 var terr = Game.Territory;
                 vendorFor = id => CrystalTracker.IsCrystal(id) ? null : Vendors.Find(id, terr);
             }
             var p = Planner.Build(parsed, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend, vendorFor);
             p = p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
             SetPlan(p, parsed, RunKind.Items);
-            status = $"{parsed.Count} itens lidos: {p.Stops.Count} servidores, {p.Vendor.Count} no vendedor, {p.Skipped.Count} fora do plano.";
+            status = Loc.F("{0} itens lidos: {1} servidores, {2} no vendedor, {3} fora do plano.", parsed.Count, p.Stops.Count, p.Vendor.Count, p.Skipped.Count);
             page = Page.Route;
         }
-        catch (Exception e) { status = "Erro: " + e.Message; }
+        catch (Exception e) { status = Loc.T("Erro: ") + e.Message; }
         finally { loading = false; }
     });
 
@@ -1332,25 +1340,25 @@ public class MainWindow : Window
         loading = true; planKind = RunKind.Crystals;
         try
         {
-            status = "Consultando Universalis...";
+            status = Loc.T("Consultando Universalis...");
             var names = Plugin.Data.GetExcelSheet<Item>();
             var list = cfg.CrystalTargets
                 .Select(kv => (Id: kv.Key, Missing: kv.Value - crystals.Total(kv.Key)))
                 .Where(x => x.Missing > 0)
                 .Select(x => new Need(x.Id, names.TryGetRow(x.Id, out var it) ? it.Name.ExtractText() : CrystalTracker.NameOf(x.Id), x.Missing))
                 .ToList();
-            if (list.Count == 0) { status = "Nada faltando: inventário + retainers já cobrem as metas."; return; }
+            if (list.Count == 0) { status = Loc.T("Nada faltando: inventário + retainers já cobrem as metas."); return; }
             await Universalis.LoadMeta();
-            if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = $"DC '{homeDc}' não encontrado."; return; }
+            if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = Loc.F("DC '{0}' não encontrado.", homeDc); return; }
             var scope = crossDc ? region : homeDc;
             var offers = await Universalis.Fetch(scope, list);
             var p = Planner.Build(list, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend);
             p = p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
             SetPlan(p, list, RunKind.Crystals);
-            status = $"{list.Count} cristal(is): {p.Stops.Count} servidores, {p.Deposits.Count} depósito(s) previsto(s).";
+            status = Loc.F("{0} cristal(is): {1} servidores, {2} depósito(s) previsto(s).", list.Count, p.Stops.Count, p.Deposits.Count);
             page = Page.Route;
         }
-        catch (Exception e) { status = "Erro: " + e.Message; }
+        catch (Exception e) { status = Loc.T("Erro: ") + e.Message; }
         finally { loading = false; }
     });
 

@@ -172,7 +172,7 @@ public unsafe partial class AutoBuyer : IDisposable
             fireHook = Plugin.Hooks.HookFromAddress<FireCbDelegate>(AtkUnitBase.Addresses.FireCallback.Value, FireDetour);
             fireHook.Enable();
         }
-        catch (Exception e) { Plugin.Log.Warning("[TCBuy] Hook do FireCallback falhou: " + e.Message); }
+        catch (Exception e) { Plugin.Log.Warning("[TCBuy] FireCallback hook failed: " + e.Message); }
 
         Plugin.Mb.ItemPurchased += OnPurchased;
         Plugin.Mb.OfferingsReceived += OnOfferings;
@@ -251,7 +251,7 @@ public unsafe partial class AutoBuyer : IDisposable
     }
 
     // diagnostico da viagem (aparece no chat)
-    void Trip(string msg) => Plugin.Chat.Print("[TCBuy][viagem] " + msg);
+    void Trip(string msg) => Plugin.Chat.Print(Loc.T("[TCBuy][viagem] ") + msg);
 
     // ---------- controle ----------
     public void Start(PlanResult plan, List<Need> needs, RunKind kind)
@@ -293,13 +293,13 @@ public unsafe partial class AutoBuyer : IDisposable
     {
         if (State == Step.Idle || Paused) return;
         PauseRequested = true;
-        Plugin.Chat.Print("[TCBuy] Pausando no próximo ponto seguro...");
+        Plugin.Chat.Print(Loc.T("[TCBuy] Pausando no próximo ponto seguro..."));
     }
 
     public void Resume()
     {
         if (State == Step.Idle) return;
-        if (PauseRequested && !Paused) { PauseRequested = false; Plugin.Chat.Print("[TCBuy] Pausa cancelada."); return; }
+        if (PauseRequested && !Paused) { PauseRequested = false; Plugin.Chat.Print(Loc.T("[TCBuy] Pausa cancelada.")); return; }
         if (!Paused) return;
         Paused = false; PauseRequested = false;
         pausedTotal += DateTime.UtcNow - pausedAt;
@@ -317,7 +317,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 closeTries = 0; State = Step.Travel; break;     // confere o mundo e volta ao Market Board
         }
         searchStart = default; cmdSentAt = now; subStart = now; wait = now.AddSeconds(0.5);
-        Plugin.Chat.Print("[TCBuy] Continuando de onde parou.");
+        Plugin.Chat.Print(Loc.T("[TCBuy] Continuando de onde parou."));
     }
 
     bool AtSafePoint => State switch
@@ -332,7 +332,7 @@ public unsafe partial class AutoBuyer : IDisposable
     void Finish(string msg)
     {
         var el = Elapsed;
-        Summary = msg + $" Tempo total: {(el.TotalHours >= 1 ? $"{(int)el.TotalHours} h {el.Minutes:00} min" : $"{(int)el.TotalMinutes} min {el.Seconds:00} s")}.";
+        Summary = msg + Loc.F(" Tempo total: {0}.", el.TotalHours >= 1 ? $"{(int)el.TotalHours} h {el.Minutes:00} min" : $"{(int)el.TotalMinutes} min {el.Seconds:00} s");
         Plugin.Chat.Print("[TCBuy] " + Summary); State = Step.Idle; CurrentLabel = ""; sentTravel = false;
         Paused = PauseRequested = false;
         CloseMb();   // nao deixa o Market Board aberto ao terminar
@@ -358,15 +358,15 @@ public unsafe partial class AutoBuyer : IDisposable
     // Fim da rota: o que faltou (inclusive o que foi pulado) e re-checado no Universalis com dados novos.
     void AfterRoute()
     {
-        if (DryRun) { Finish("Simulação concluída."); return; }
+        if (DryRun) { Finish(Loc.T("Simulação concluída.")); return; }
         var left = Progress.Values.Where(p => !p.Vendor && p.Bought < p.Need).ToList();
         if (left.Count == 0)
         {
             var vendorLeft = Progress.Values.Count(p => p.Vendor && p.Bought < p.Need);
-            Finish(vendorLeft == 0 ? "Compra concluída." : $"Concluído; {vendorLeft} item(ns) de vendedor incompleto(s).");
+            Finish(vendorLeft == 0 ? Loc.T("Compra concluída.") : Loc.F("Concluído; {0} item(ns) de vendedor incompleto(s).", vendorLeft));
             return;
         }
-        if (replans >= MaxReplans) { Finish($"Concluído com pendências: {left.Count} item(ns) incompleto(s)."); return; }
+        if (replans >= MaxReplans) { Finish(Loc.F("Concluído com pendências: {0} item(ns) incompleto(s).", left.Count)); return; }
         State = Step.Replan; wait = Ms(1);
     }
 
@@ -391,7 +391,7 @@ public unsafe partial class AutoBuyer : IDisposable
 
     void SkipCurrent(string why)
     {
-        Plugin.Chat.PrintError($"[TCBuy] {Cur.Item.Name} em {route[w].World}: {why}. Pulando (re-checo no fim da rota).");
+        Plugin.Chat.PrintError(Loc.F("[TCBuy] {0} em {1}: {2}. Pulando (re-checo no fim da rota).", Cur.Item.Name, route[w].World, why));
         FinishGoal(ItemStatus.Skipped);
     }
 
@@ -412,14 +412,14 @@ public unsafe partial class AutoBuyer : IDisposable
         sentTravel = false;
         goalT0 = DateTime.UtcNow; goalClicked = false;
         StopStatus[(route[w].World, Cur.Item.Id)] = ItemStatus.Buying;
-        CurrentLabel = $"{Cur.Item.Name} x{Cur.Units} em {route[w].World}";
+        CurrentLabel = Loc.F("{0} x{1} em {2}", Cur.Item.Name, Cur.Units, route[w].World);
         State = Step.Buying; wait = Ms(0.5, SearchDelay);
     }
 
     string? CurrentWorld() => Plugin.Objs.LocalPlayer?.CurrentWorld.Value.Name.ExtractText();
 
     IGameObject? FindBoard() => Plugin.Objs
-        .Where(o => o.ObjectKind == ObjectKind.EventObj && o.Name.TextValue == "Market Board")
+        .Where(o => o.ObjectKind == ObjectKind.EventObj && o.Name.TextValue == Loc.T("Market Board"))
         .OrderBy(o => Plugin.Objs.LocalPlayer == null ? 0 : Vector3.Distance(Plugin.Objs.LocalPlayer.Position, o.Position))
         .FirstOrDefault();
 
@@ -440,8 +440,8 @@ public unsafe partial class AutoBuyer : IDisposable
         {
             Paused = true; PauseRequested = false; pausedAt = now;
             if (State is Step.Vendor or Step.Deposit) cmd("/vnav stop");
-            CurrentLabel = "Pausado: " + CurrentLabel;
-            Plugin.Chat.Print("[TCBuy] Pausado. Use Continuar (ou /tcbuy pause) para seguir de onde parou.");
+            CurrentLabel = Loc.T("Pausado: ") + CurrentLabel;
+            Plugin.Chat.Print(Loc.T("[TCBuy] Pausado. Use Continuar (ou /tcbuy pause) para seguir de onde parou."));
             return;
         }
         var cs = Plugin.Client; var objs = Plugin.Objs; var targets = Plugin.Targets;
@@ -455,7 +455,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 originWorld = knownWorld != "" ? knownWorld : cw;
 
                 // ja estamos la: NAO manda "/li <mundo>" (o Lifestream responde "Already in this world"); so vai ao balcao
-                if (originWorld == stop.World) { Trip($"ja estou em '{stop.World}': vou ao Market Board."); Arrived(); break; }
+                if (originWorld == stop.World) { Trip(Loc.F("ja estou em '{0}': vou ao Market Board.", stop.World)); Arrived(); break; }
 
                 // 1) fecha o Market Board (senao o Lifestream nao consegue viajar)
                 if ((resultAddon != null || searchAddon != null) && closeTries < 6)
@@ -464,7 +464,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 Trip($"proxima parada '{stop.World}'. Origem='{originWorld}' (jogo informa '{cw}').");
                 // 2) UM comando faz tudo: viaja (inclusive entre Data Centers) e vai ate o Market Board
                 resuming = false;   // mudou de mundo: a etapa recomeca (o que ja foi comprado continua contado)
-                CurrentLabel = $"Viajando para {stop.World}";
+                CurrentLabel = Loc.F("Viajando para {0}", stop.World);
                 cmd($"/li {stop.World} mb");
                 Trip($"enviado: /li {stop.World} mb");
                 cmdSentAt = lastCmd = now; travelCmdCount = 1;
@@ -487,8 +487,8 @@ public unsafe partial class AutoBuyer : IDisposable
                 }
                 var curW = CurrentWorld();
                 if (sentTravel && !departed && originWorld != "" && curW != null && curW != originWorld)
-                { departed = true; Trip($"mundo mudou de '{originWorld}' para '{curW}'."); }
-                if (inTransit) { inTransit = false; searchStart = default; Trip($"de volta ao jogo (mundo '{curW}')."); }   // reinicia o timeout
+                { departed = true; Trip(Loc.F("mundo mudou de '{0}' para '{1}'.", originWorld, curW)); }
+                if (inTransit) { inTransit = false; searchStart = default; Trip(Loc.F("de volta ao jogo (mundo '{0}').", curW ?? "")); }   // reinicia o timeout
 
                 // ainda no mundo de origem: NAO interage com o balcao de la; so reenvia o comando se nada acontecer
                 if (sentTravel && !departed)
@@ -496,7 +496,7 @@ public unsafe partial class AutoBuyer : IDisposable
                     if (now - cmdSentAt > TimeSpan.FromSeconds(90))
                     {
                         if (travelCmdCount >= 3)
-                        { Plugin.Chat.PrintError($"[TCBuy] A viagem para {target} não começou depois de 3 tentativas. Parando."); Stop(); break; }
+                        { Plugin.Chat.PrintError(Loc.F("[TCBuy] A viagem para {0} não começou depois de 3 tentativas. Parando.", target)); Stop(); break; }
                         Trip($"viagem nao comecou; reenviando /li {target} mb ({travelCmdCount + 1}/3).");
                         cmd($"/li {target} mb"); cmdSentAt = lastCmd = now; travelCmdCount++;
                     }
@@ -510,17 +510,17 @@ public unsafe partial class AutoBuyer : IDisposable
                     if (!sentTravel) lastCmd = DateTime.MinValue;
                 }
                 if (now - searchStart > TimeSpan.FromSeconds(240))
-                { Plugin.Chat.PrintError("[TCBuy] Não consegui chegar ao Market Board (timeout 240s). Parando."); Stop(); break; }
+                { Plugin.Chat.PrintError(Loc.T("[TCBuy] Não consegui chegar ao Market Board (timeout 240s). Parando.")); Stop(); break; }
 
                 if (searchAddon != null) { StartGoal(); break; }
 
-                CurrentLabel = $"Indo ao Market Board de {target}";
+                CurrentLabel = Loc.F("Indo ao Market Board de {0}", target);
                 if (Vector3.Distance(me.Position, lastPos) > 0.5f) { lastMove = now; lastPos = me.Position; }
 
                 // perto de um Market Board (ou ja mirando nele): abre
                 var board = FindBoard();
                 var tgt = targets.Target;
-                var targetingBoard = tgt != null && tgt.Name.TextValue == "Market Board"
+                var targetingBoard = tgt != null && tgt.Name.TextValue == Loc.T("Market Board")
                                      && Vector3.Distance(me.Position, tgt.Position) < 6f;
                 var near = targetingBoard || (board != null && Vector3.Distance(me.Position, board.Position) < 4.5f);
                 if (near)
@@ -530,7 +530,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 // parado ha muito tempo e longe do balcao: reenvia SO "/li mb" (nunca "/li <mundo>": ja chegamos, daria "Already in this world")
                 else if (now - lastMove > TimeSpan.FromSeconds(sentTravel ? 15 : 4) && now - lastCmd > TimeSpan.FromSeconds(sentTravel ? 30 : 8))
                 {
-                    Trip("parado longe do balcao; enviando /li mb.");
+                    Trip(Loc.T("parado longe do balcao; enviando /li mb."));
                     cmd("/li mb"); lastCmd = now;
                 }
                 wait = Ms(1); break;
@@ -547,7 +547,7 @@ public unsafe partial class AutoBuyer : IDisposable
 
                     case Sub.PickRow:
                         if (searchAddon == null) { wait = Ms(1); break; }
-                        if (rowTry > 8) { SkipCurrent("item não encontrado na lista"); break; }
+                        if (rowTry > 8) { SkipCurrent(Loc.T("item não encontrado na lista")); break; }
                         needOffersAfter = now; ignoreOffers = false;
                         SelectSearchRow(rowTry);
                         subStart = now; sub = Sub.WaitResult; wait = Ms(1.5); break;
@@ -567,7 +567,7 @@ public unsafe partial class AutoBuyer : IDisposable
                         // depois de uma compra, sem pacote novo: segue com a lista local (SEM fechar nem pesquisar de novo)
                         if (chunkBought > 0 && now - subStart > TimeSpan.FromSeconds(2.5))
                         { ignoreOffers = true; sub = Sub.Decide; break; }
-                        if (now - subStart > TimeSpan.FromSeconds(8)) SkipCurrent("sem resposta do servidor");
+                        if (now - subStart > TimeSpan.FromSeconds(8)) SkipCurrent(Loc.T("sem resposta do servidor"));
                         break;
 
                     case Sub.Decide: Decide(now); break;
@@ -598,7 +598,7 @@ public unsafe partial class AutoBuyer : IDisposable
                     wait = now.AddMilliseconds(50);
                     break;
                 }
-                if (now > confirmDeadline) SkipCurrent("nenhuma confirmação apareceu");
+                if (now > confirmDeadline) SkipCurrent(Loc.T("nenhuma confirmação apareceu"));
                 break;
 
             case Step.Replan: DoReplan(now); break;
@@ -624,24 +624,24 @@ public unsafe partial class AutoBuyer : IDisposable
                 cand.Add((r, new Listing(route[w].World, route[w].Dc, all[r].Price, all[r].Qty)));
 
         int avail = cand.Sum(c => c.l.Qty);
-        if (avail <= 0) { SkipCurrent($"nenhuma oferta dentro do limite de preço (≤ {limit:N0})"); return; }
+        if (avail <= 0) { SkipCurrent(Loc.F("nenhuma oferta dentro do limite de preço (≤ {0})", limit.ToString("N0"))); return; }
         int tgt = Math.Min(target, avail);
         var candL = cand.Select(c => c.l).ToList();
         var plan = Planner.Cheapest(candL, tgt);
-        if (plan == null) { SkipCurrent("não consegui montar a combinação de ofertas"); return; }
+        if (plan == null) { SkipCurrent(Loc.T("não consegui montar a combinação de ofertas")); return; }
 
         var picks = plan.Value.idx;
         long idealNow = Planner.FracCost(candL, tgt);                 // custo ideal (pilhas divisiveis) do que falta nesta etapa
         if (chunkIdeal < 0) chunkIdeal = idealNow;                    // referencia da etapa inteira (1a decisao)
         long extraAfter = p.Extra + Math.Max(0, chunkSpent + plan.Value.cost - chunkIdeal);
         string desc = string.Join(" + ", picks.Select(i => $"{candL[i].Qty}x{candL[i].Price:N0}"));
-        Plugin.Chat.Print($"[TCBuy] {g.Item.Name} @ {route[w].World}: faltam {remGlobal} (aqui {target}); combinação {desc} = {plan.Value.cost:N0} gil, gasto extra projetado {extraAfter:N0} (limite {MaxOverspend:N0}).");
+        Plugin.Chat.Print(Loc.F("[TCBuy] {0} @ {1}: faltam {2} (aqui {3}); combinação {4} = {5} gil, gasto extra projetado {6} (limite {7}).", g.Item.Name, route[w].World, remGlobal, target, desc, plan.Value.cost.ToString("N0"), extraAfter.ToString("N0"), MaxOverspend.ToString("N0")));
 
-        if (extraAfter > MaxOverspend) { SkipCurrent($"gasto extra {extraAfter:N0} passa do limite {MaxOverspend:N0}"); return; }
+        if (extraAfter > MaxOverspend) { SkipCurrent(Loc.F("gasto extra {0} passa do limite {1}", extraAfter.ToString("N0"), MaxOverspend.ToString("N0"))); return; }
 
         if (DryRun)
         {
-            Plugin.Chat.Print("[TCBuy][SIMULAÇÃO] não comprou nada.");
+            Plugin.Chat.Print(Loc.T("[TCBuy][SIMULAÇÃO] não comprou nada."));
             FinishGoal(ItemStatus.Done); return;
         }
 
@@ -654,7 +654,7 @@ public unsafe partial class AutoBuyer : IDisposable
             int have = crystals.LiveInventory(g.Item.Id);
             if (have + intended.Qty > CrystalCap - CrystalMargin)
             {
-                Plugin.Chat.Print($"[TCBuy] {g.Item.Name}: {have:N0} no inventário + {intended.Qty:N0} passaria de {CrystalCap - CrystalMargin:N0}. Indo depositar nos retainers.");
+                Plugin.Chat.Print(Loc.F("[TCBuy] {0}: {1} no inventário + {2} passaria de {3}. Indo depositar nos retainers.", g.Item.Name, have.ToString("N0"), intended.Qty.ToString("N0"), (CrystalCap - CrystalMargin).ToString("N0")));
                 intended = null;
                 StartDeposit(g.Item.Id, have);
                 return;
@@ -671,20 +671,20 @@ public unsafe partial class AutoBuyer : IDisposable
         if (replanTask == null)
         {
             var left = Progress.Values.Where(p => !p.Vendor && p.Bought < p.Need).ToList();
-            if (left.Count == 0) { Finish("Compra concluída."); return; }
+            if (left.Count == 0) { Finish(Loc.T("Compra concluída.")); return; }
             replans++;
             foreach (var p in left) p.Skipped = false;      // re-checa inclusive o que foi pulado
             var needs = left.Select(p => new Need(p.Id, p.Name, p.Need - p.Bought)).ToList();
             var extraLeft = left.ToDictionary(p => p.Id, p => Math.Max(0, MaxOverspend - p.Extra));
             var curWorld = knownWorld != "" ? knownWorld : (CurrentWorld() ?? HomeWorld);
             var scope = Scope; var hdc = HomeDc; var cross = Cross; var wp = WorldPenalty; var dp = DcPenalty;
-            CurrentLabel = "Re-checando o que faltou no Universalis";
-            Plugin.Chat.Print($"[TCBuy] Re-checando no Universalis ({replans}/{MaxReplans}): {string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))}");
+            CurrentLabel = Loc.T("Re-checando o que faltou no Universalis");
+            Plugin.Chat.Print(Loc.F("[TCBuy] Re-checando no Universalis ({0}/{1}): {2}", replans, MaxReplans, string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))));
             replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft));
             wait = now.AddSeconds(1); return;
         }
         if (!replanTask.IsCompleted) { wait = now.AddSeconds(1); return; }
-        if (replanTask.IsFaulted) { Finish("Erro ao re-checar: " + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
+        if (replanTask.IsFaulted) { Finish(Loc.T("Erro ao re-checar: ") + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
 
         var np = replanTask.Result; replanTask = null;
         foreach (var s in np.Skipped)
@@ -694,7 +694,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 Plugin.Chat.PrintError($"[TCBuy] {s.Item.Name}: {s.Reason}.");
             }
         foreach (var kv in np.Ref) if (Progress.TryGetValue(kv.Key, out var pr2) && pr2.Ref == 0) pr2.Ref = kv.Value;
-        if (np.Stops.Count == 0) { Finish("Sobraram itens sem ofertas dentro dos limites."); return; }
+        if (np.Stops.Count == 0) { Finish(Loc.T("Sobraram itens sem ofertas dentro dos limites.")); return; }
 
         route = np.Stops;
         foreach (var s in route) foreach (var b in s.Buys) { StopStatus[(s.World, b.Item.Id)] = ItemStatus.Pending; BoughtOffers.Remove((s.World, b.Item.Id)); }
@@ -730,7 +730,7 @@ public unsafe partial class AutoBuyer : IDisposable
     void OnNumeric(AddonEvent t, AddonArgs a)
     {
         if (State != Step.Confirm) return;
-        Plugin.Chat.PrintError("[TCBuy] O jogo pediu uma quantidade (InputNumeric). Ainda não sei responder: parando.");
+        Plugin.Chat.PrintError(Loc.T("[TCBuy] O jogo pediu uma quantidade (InputNumeric). Ainda não sei responder: parando."));
         Stop();
     }
 
@@ -741,7 +741,7 @@ public unsafe partial class AutoBuyer : IDisposable
         var bought = intended; intended = null;
         if (bought != null && bought.Qty != qty)
         {
-            Plugin.Chat.PrintError($"[TCBuy] Comprou {qty} unidades, mas o plano era {bought.Qty}. A ordem da lista não bate: PARANDO por segurança.");
+            Plugin.Chat.PrintError(Loc.F("[TCBuy] Comprou {0} unidades, mas o plano era {1}. A ordem da lista não bate: PARANDO por segurança.", qty, bought.Qty));
             Stop(); return;
         }
         var g = Cur; var pr = Progress[g.Item.Id];
@@ -755,7 +755,7 @@ public unsafe partial class AutoBuyer : IDisposable
         if (pr.Bought >= pr.Need || chunkBought >= g.Units)
         {
             // FinishGoal contabiliza o gasto extra real da etapa antes de seguir
-            Plugin.Chat.Print($"[TCBuy] {g.Item.Name}: {pr.Bought}/{pr.Need} no total, gasto {pr.Spent:N0} gil.");
+            Plugin.Chat.Print(Loc.F("[TCBuy] {0}: {1}/{2} no total, gasto {3} gil.", g.Item.Name, pr.Bought, pr.Need, pr.Spent.ToString("N0")));
             FinishGoal(ItemStatus.Done);
         }
         else

@@ -35,7 +35,7 @@ public static class Universalis
             if (attempt < 3)
                 await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)) + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 500)));
         }
-        throw new HttpRequestException("Universalis não respondeu após 4 tentativas: " + last?.Message);
+        throw new HttpRequestException(Loc.T("Universalis não respondeu após 4 tentativas: ") + last?.Message);
     }
 
     public static async Task LoadMeta()
