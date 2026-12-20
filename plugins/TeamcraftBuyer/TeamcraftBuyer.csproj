@@ -8,4 +8,8 @@
     <Tags>marketboard;crafting;crystals;retainer</Tags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- O Dalamud mostra images/icon.png do plugin instalado. -->
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
