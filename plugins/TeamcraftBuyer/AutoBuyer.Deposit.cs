@@ -24,9 +24,9 @@ public unsafe partial class AutoBuyer
 
     void DepositFail(string why)
     {
-        Plugin.Chat.PrintError($"[TCBuy] Depósito nos retainers: {why}. Parando (use Continuar depois de resolver).");
+        Plugin.Chat.PrintError(Loc.F("[TCBuy] Depósito nos retainers: {0}. Parando (use Continuar depois de resolver).", why));
         // fica pausado em vez de parar: o usuário resolve e continua de onde estava
-        Paused = true; pausedAt = DateTime.UtcNow; CurrentLabel = "Pausado: depósito falhou";
+        Paused = true; pausedAt = DateTime.UtcNow; CurrentLabel = Loc.T("Pausado: depósito falhou");
     }
 
     static AtkUnitBase* RetainerInventoryAddon() =>
@@ -53,7 +53,7 @@ public unsafe partial class AutoBuyer
         {
             case DSub.Start:
             {
-                CurrentLabel = "Indo ao sino de retainer (pousada do mundo de origem)";
+                CurrentLabel = Loc.T("Indo ao sino de retainer (pousada do mundo de origem)");
                 var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
                 if (bell != null && Game.Dist(bell.Position) < 4.5f) { ds = DSub.Interact; break; }
                 cmd("/li binn");
@@ -66,10 +66,10 @@ public unsafe partial class AutoBuyer
                 if (bell != null && Game.Dist(bell.Position) < 4.5f && !Game.LifestreamBusy) { knownWorld = ""; ds = DSub.Interact; wait = now.AddSeconds(1); break; }
                 if (!Game.LifestreamBusy && now - dT0 > TimeSpan.FromSeconds(30))
                 {
-                    if (++dTries >= 3) { DepositFail("não cheguei ao sino (o Lifestream /li binn não terminou)"); return; }
+                    if (++dTries >= 3) { DepositFail(Loc.T("não cheguei ao sino (o Lifestream /li binn não terminou)")); return; }
                     cmd("/li binn"); dT0 = now;
                 }
-                if (now - dT0 > TimeSpan.FromSeconds(420)) { DepositFail("tempo esgotado indo ao sino"); return; }
+                if (now - dT0 > TimeSpan.FromSeconds(420)) { DepositFail(Loc.T("tempo esgotado indo ao sino")); return; }
                 wait = now.AddSeconds(1); break;
             }
 
@@ -85,7 +85,7 @@ public unsafe partial class AutoBuyer
                 if (Game.ReadyAddon("RetainerList") != null) { ds = DSub.Pick; wait = Ms(0.5, SearchDelay); break; }
                 if (now - dT0 > TimeSpan.FromSeconds(10))
                 {
-                    if (++dTries >= 4) { DepositFail("a lista de retainers não abriu"); return; }
+                    if (++dTries >= 4) { DepositFail(Loc.T("a lista de retainers não abriu")); return; }
                     ds = DSub.Interact;
                 }
                 wait = now.AddSeconds(0.5); break;
@@ -97,7 +97,7 @@ public unsafe partial class AutoBuyer
                 var rm = RetainerManager.Instance();
                 int count = rm == null ? 0 : (int)rm->GetRetainerCount();
                 if (NothingLeftToDeposit || ri >= count) { ds = DSub.Finish; break; }
-                CurrentLabel = $"Depositando cristais: retainer {ri + 1}/{count}";
+                CurrentLabel = Loc.F("Depositando cristais: retainer {0}/{1}", ri + 1, count);
                 dFull.Clear();
                 Game.Fire(list, true, 2, ri);
                 dT0 = now; ds = DSub.WaitMenu; wait = now.AddSeconds(1); break;
@@ -116,7 +116,7 @@ public unsafe partial class AutoBuyer
                     Game.Fire(menu, true, idx);
                     dT0 = now; ds = DSub.WaitInv; wait = now.AddSeconds(1.2); break;
                 }
-                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail("o menu do retainer não abriu"); return; }
+                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail(Loc.T("o menu do retainer não abriu")); return; }
                 wait = now.AddSeconds(0.4); break;
             }
 
@@ -126,7 +126,7 @@ public unsafe partial class AutoBuyer
                     var c = InventoryManager.Instance()->GetInventoryContainer(InventoryType.RetainerCrystals);
                     if (c != null && c->IsLoaded) { ds = DSub.Move; wait = Ms(0.6, BuyDelay); break; }
                 }
-                if (now - dT0 > TimeSpan.FromSeconds(12)) { DepositFail("o inventário do retainer não abriu"); return; }
+                if (now - dT0 > TimeSpan.FromSeconds(12)) { DepositFail(Loc.T("o inventário do retainer não abriu")); return; }
                 wait = now.AddSeconds(0.4); break;
 
             case DSub.Move:
@@ -141,7 +141,7 @@ public unsafe partial class AutoBuyer
                     if (dst < 0) dst = src;                                       // slot fixo por tipo de cristal
                     if (DryRun)
                     {
-                        Plugin.Chat.Print($"[TCBuy][SIMULAÇÃO] depositaria {qty:N0}x {CrystalTracker.NameOf(id)}.");
+                        Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", qty.ToString("N0"), CrystalTracker.NameOf(id)));
                         dFull.Add(id); continue;
                     }
                     dMoving = id; dBefore = qty;
@@ -156,7 +156,7 @@ public unsafe partial class AutoBuyer
                 var (_, qty) = SlotOf(InventoryType.Crystals, dMoving);
                 if (qty < dBefore)
                 {
-                    Plugin.Chat.Print($"[TCBuy] Depositados {dBefore - qty:N0}x {CrystalTracker.NameOf(dMoving)}.");
+                    Plugin.Chat.Print(Loc.F("[TCBuy] Depositados {0}x {1}.", (dBefore - qty).ToString("N0"), CrystalTracker.NameOf(dMoving)));
                     ds = DSub.Move; wait = Ms(0.4, BuyDelay); break;
                 }
                 if (now - dT0 > TimeSpan.FromSeconds(5)) { dFull.Add(dMoving); ds = DSub.Move; break; }
@@ -183,7 +183,7 @@ public unsafe partial class AutoBuyer
                     Game.Fire(menu, true, idx >= 0 ? idx : Math.Max(0, entries.Count - 1));
                     wait = now.AddSeconds(0.8); break;
                 }
-                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail("não consegui sair do menu do retainer"); return; }
+                if (now - dT0 > TimeSpan.FromSeconds(15)) { DepositFail(Loc.T("não consegui sair do menu do retainer")); return; }
                 wait = now.AddSeconds(0.4); break;
             }
 
@@ -193,9 +193,9 @@ public unsafe partial class AutoBuyer
                 if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
                 int have = crystals.LiveInventory(dTrigger);
                 if (have >= dTriggerHave && dTriggerHave > 0 && !DryRun)
-                { DepositFail($"os retainers não têm espaço para {CrystalTracker.NameOf(dTrigger)}"); return; }
+                { DepositFail(Loc.F("os retainers não têm espaço para {0}", CrystalTracker.NameOf(dTrigger))); return; }
                 Deposits++;
-                Plugin.Chat.Print("[TCBuy] Depósito concluído. Voltando à rota.");
+                Plugin.Chat.Print(Loc.T("[TCBuy] Depósito concluído. Voltando à rota."));
                 CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
                 State = route.Count > 0 && w < route.Count ? Step.Travel : Step.Idle;
                 if (State == Step.Idle) AfterRoute();

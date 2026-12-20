@@ -161,10 +161,10 @@ public static class Planner
         //    Se a combinacao da rota passa do limite, tenta outra forma usando todos os servidores; se nada couber, pula o item.
         string Reason(Need n, Sol? best)
         {
-            if (scoped[n.Id].Count == 0) return "sem ofertas no escopo";
+            if (scoped[n.Id].Count == 0) return Loc.T("sem ofertas no escopo");
             if (best == null || !best.Ok)
-                return $"estoque insuficiente ({scoped[n.Id].Sum(x => x.Qty)} disponíveis)";
-            return $"gasto extra {best.Extra:N0} (excesso de pilhas) acima do limite {overspendFor(n.Id):N0}";
+                return Loc.F("estoque insuficiente ({0} disponíveis)", scoped[n.Id].Sum(x => x.Qty));
+            return Loc.F("gasto extra {0} (excesso de pilhas) acima do limite {1}", best.Extra.ToString("N0"), overspendFor(n.Id).ToString("N0"));
         }
 
         var buys = new List<Buy>(); var skipped = new List<(Need, string)>(); long total = 0;

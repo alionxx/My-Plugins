@@ -37,6 +37,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         cfg = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Loc.Lang = cfg.Language;
         UI.Theme.Configure(cfg.AccentColor, cfg.BackgroundColor, cfg.WindowOpacity, cfg.UiScale);
         Fonts = new Fonts(cfg.UiScale);
         crystals = new CrystalTracker(cfg, () => PluginInterface.SavePluginConfig(cfg));
@@ -49,7 +50,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi += openUi;
         Cmd.AddHandler("/tcbuy", new CommandInfo(OnCommand)
         {
-            HelpMessage = "/tcbuy = abre | pause = pausa ou continua | stop = para | dry = liga/desliga simulação"
+            HelpMessage = "/tcbuy = open | pause = pause or resume | stop = stop | dry = toggle simulation"
         });
     }
 
@@ -57,16 +58,16 @@ public sealed class Plugin : IDalamudPlugin
     {
         switch (args.Trim().ToLowerInvariant())
         {
-            case "stop": buyer.Stop(); Chat.Print("[TCBuy] Parado."); break;
+            case "stop": buyer.Stop(); Chat.Print(Loc.T("[TCBuy] Parado.")); break;
             case "pause":
             case "resume":
-                if (buyer.State == Step.Idle) Chat.Print("[TCBuy] Nada em andamento.");
+                if (buyer.State == Step.Idle) Chat.Print(Loc.T("[TCBuy] Nada em andamento."));
                 else if (buyer.Paused || buyer.PauseRequested) buyer.Resume();
                 else buyer.Pause();
                 break;
             case "dry":
                 buyer.DryRun = !buyer.DryRun;
-                Chat.Print(buyer.DryRun ? "[TCBuy] Simulação ligada: não compra nada." : "[TCBuy] Simulação desligada: compra de verdade.");
+                Chat.Print(buyer.DryRun ? Loc.T("[TCBuy] Simulação ligada: não compra nada.") : Loc.T("[TCBuy] Simulação desligada: compra de verdade."));
                 break;
             default: win.IsOpen = !win.IsOpen; break;
         }

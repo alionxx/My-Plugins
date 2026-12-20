@@ -22,7 +22,7 @@ public unsafe partial class AutoBuyer
     void VendorFail(string why)
     {
         var vb = vendors[vi];
-        Plugin.Chat.PrintError($"[TCBuy] Vendedor {vb.Vendor.NpcName} ({vb.Item.Name}): {why}. Pulando.");
+        Plugin.Chat.PrintError(Loc.F("[TCBuy] Vendedor {0} ({1}): {2}. Pulando.", vb.Vendor.NpcName, vb.Item.Name, why));
         VendorStatus[vb.Item.Id] = ItemStatus.Skipped;
         // o que não deu para comprar no vendedor volta para o Market Board na re-checagem
         if (Progress.TryGetValue(vb.Item.Id, out var p)) p.Vendor = false;
@@ -67,10 +67,10 @@ public unsafe partial class AutoBuyer
         {
             case VSub.Start:
                 VendorStatus[vb.Item.Id] = ItemStatus.Buying;
-                CurrentLabel = $"{vb.Item.Name}: indo ao vendedor {v.NpcName} ({v.Place})";
+                CurrentLabel = Loc.F("{0}: indo ao vendedor {1} ({2})", vb.Item.Name, v.NpcName, v.Place);
                 if (DryRun)
                 {
-                    Plugin.Chat.Print($"[TCBuy][SIMULAÇÃO] compraria {pr.Need - pr.Bought}x {vb.Item.Name} de {v.NpcName} em {v.Place} por {v.Price:N0} gil cada.");
+                    Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] compraria {0}x {1} de {2} em {3} por {4} gil cada.", pr.Need - pr.Bought, vb.Item.Name, v.NpcName, v.Place, v.Price.ToString("N0")));
                     VendorStatus[vb.Item.Id] = ItemStatus.Done; NextVendor(closeShop: false); return;
                 }
                 if (Game.ReadyAddon("Shop") != null) { vs = VSub.Shop; break; }
@@ -79,7 +79,7 @@ public unsafe partial class AutoBuyer
                 break;
 
             case VSub.Teleport:
-                if (!Game.Teleport(v.AetheryteId)) { VendorFail("o teleporte não começou (aetheryte não desbloqueado ou gil insuficiente?)"); return; }
+                if (!Game.Teleport(v.AetheryteId)) { VendorFail(Loc.T("o teleporte não começou (aetheryte não desbloqueado ou gil insuficiente?)")); return; }
                 vT0 = now; vs = VSub.WaitTp; wait = now.AddSeconds(4); break;
 
             case VSub.WaitTp:
@@ -88,25 +88,25 @@ public unsafe partial class AutoBuyer
                 if (Game.Territory == expected) { vs = v.AethernetId != 0 ? VSub.Aethernet : VSub.Move; wait = now.AddSeconds(2); break; }
                 if (now - vT0 > TimeSpan.FromSeconds(40))
                 {
-                    if (++vTries >= 2) { VendorFail("o teleporte não chegou"); return; }
+                    if (++vTries >= 2) { VendorFail(Loc.T("o teleporte não chegou")); return; }
                     vs = VSub.Teleport;
                 }
                 wait = now.AddSeconds(1); break;
             }
 
             case VSub.Aethernet:
-                CurrentLabel = $"{vb.Item.Name}: aethernet para {v.Place}";
+                CurrentLabel = Loc.F("{0}: aethernet para {1}", vb.Item.Name, v.Place);
                 if (!Game.Aethernet(v.AethernetId))
                 {
                     var name = AethernetName(v.AethernetId);
-                    if (name == "") { VendorFail("não sei o nome do aethernet"); return; }
+                    if (name == "") { VendorFail(Loc.T("não sei o nome do aethernet")); return; }
                     cmd($"/li {name}");
                 }
                 vT0 = now; vs = VSub.WaitAe; wait = now.AddSeconds(3); break;
 
             case VSub.WaitAe:
                 if (Game.Territory == v.Territory && !Game.LifestreamBusy) { vs = VSub.Move; wait = now.AddSeconds(2); break; }
-                if (now - vT0 > TimeSpan.FromSeconds(90)) { VendorFail("o aethernet não chegou ao destino"); return; }
+                if (now - vT0 > TimeSpan.FromSeconds(90)) { VendorFail(Loc.T("o aethernet não chegou ao destino")); return; }
                 wait = now.AddSeconds(1); break;
 
             case VSub.Move:
@@ -114,7 +114,7 @@ public unsafe partial class AutoBuyer
                 if (!Game.NavReady && now - vT0 < TimeSpan.FromSeconds(30)) { wait = now.AddSeconds(1); break; }
                 var npc = Game.Nearest(o => o.BaseId == v.NpcId);
                 var dest = npc?.Position ?? v.Pos;
-                CurrentLabel = $"{vb.Item.Name}: andando até {v.NpcName}";
+                CurrentLabel = Loc.F("{0}: andando até {1}", vb.Item.Name, v.NpcName);
                 if (Game.Dist(dest) < 4f) { vs = VSub.Interact; break; }
                 cmd(string.Format(CultureInfo.InvariantCulture, "/vnav moveto {0:0.00} {1:0.00} {2:0.00}", dest.X, dest.Y, dest.Z));
                 vT0 = vLastMove = now; vLastPos = Game.Me!.Position; vs = VSub.WaitMove; wait = now.AddSeconds(2); break;
@@ -129,17 +129,17 @@ public unsafe partial class AutoBuyer
                 if (System.Numerics.Vector3.Distance(me, vLastPos) > 0.4f) { vLastPos = me; vLastMove = now; }
                 if (now - vLastMove > TimeSpan.FromSeconds(8) && !Game.NavRunning)
                 {
-                    if (++vTries >= 4) { VendorFail("não consegui chegar até o NPC (caminho travado)"); return; }
+                    if (++vTries >= 4) { VendorFail(Loc.T("não consegui chegar até o NPC (caminho travado)")); return; }
                     vs = VSub.Move; break;
                 }
-                if (now - vT0 > TimeSpan.FromSeconds(180)) { cmd("/vnav stop"); VendorFail("tempo esgotado andando até o NPC"); return; }
+                if (now - vT0 > TimeSpan.FromSeconds(180)) { cmd("/vnav stop"); VendorFail(Loc.T("tempo esgotado andando até o NPC")); return; }
                 wait = now.AddSeconds(0.5); break;
             }
 
             case VSub.Interact:
             {
                 var npc = Game.Nearest(o => o.BaseId == v.NpcId);
-                if (npc == null) { VendorFail("NPC não encontrado perto do ponto esperado"); return; }
+                if (npc == null) { VendorFail(Loc.T("NPC não encontrado perto do ponto esperado")); return; }
                 Game.Interact(npc);
                 vT0 = now; vs = VSub.WaitOpen; wait = now.AddSeconds(1); break;
             }
@@ -157,13 +157,13 @@ public unsafe partial class AutoBuyer
                     int idx = entries.FindIndex(e => v.ShopName != "" && e.Contains(v.ShopName, StringComparison.OrdinalIgnoreCase));
                     if (idx < 0) idx = entries.FindIndex(e => e.Contains("Purchase", StringComparison.OrdinalIgnoreCase) || e.Contains("Buy", StringComparison.OrdinalIgnoreCase));
                     if (idx < 0) idx = 0;
-                    Plugin.Chat.Print($"[TCBuy] Menu do vendedor: escolhendo '{(idx < entries.Count ? entries[idx] : "?")}'.");
+                    Plugin.Chat.Print(Loc.F("[TCBuy] Menu do vendedor: escolhendo '{0}'.", idx < entries.Count ? entries[idx] : "?"));
                     Game.Fire(menu, true, idx);
                     vT0 = now; wait = now.AddSeconds(1); return;
                 }
                 if (now - vT0 > TimeSpan.FromSeconds(12))
                 {
-                    if (++vTries >= 3) { VendorFail("a loja não abriu"); return; }
+                    if (++vTries >= 3) { VendorFail(Loc.T("a loja não abriu")); return; }
                     vs = VSub.Interact;
                 }
                 wait = now.AddSeconds(0.5); break;
@@ -173,9 +173,9 @@ public unsafe partial class AutoBuyer
             {
                 var shop = Game.ReadyAddon("Shop");
                 if (shop == null) { vs = VSub.Start; break; }
-                CurrentLabel = $"{vb.Item.Name}: comprando de {v.NpcName} ({pr.Bought}/{pr.Need})";
+                CurrentLabel = Loc.F("{0}: comprando de {1} ({2}/{3})", vb.Item.Name, v.NpcName, pr.Bought, pr.Need);
                 int row = ShopRow(shop, v.ShopId, vb.Item.Id);
-                if (row < 0) { VendorFail("o item não aparece nesta loja"); return; }
+                if (row < 0) { VendorFail(Loc.T("o item não aparece nesta loja")); return; }
                 vClickQty = Math.Min(ShopBatch, pr.Need - pr.Bought);
                 vBefore = Game.ItemCount(vb.Item.Id);
                 Game.Fire(shop, false, 0, row, vClickQty, 0);
@@ -192,14 +192,14 @@ public unsafe partial class AutoBuyer
                     pr.Bought += got; pr.Spent += got * v.Price; ClicksDone++;
                     if (pr.Bought >= pr.Need)
                     {
-                        Plugin.Chat.Print($"[TCBuy] {vb.Item.Name}: {pr.Bought}/{pr.Need} do vendedor, {pr.Spent:N0} gil.");
+                        Plugin.Chat.Print(Loc.F("[TCBuy] {0}: {1}/{2} do vendedor, {3} gil.", vb.Item.Name, pr.Bought, pr.Need, pr.Spent.ToString("N0")));
                         VendorStatus[vb.Item.Id] = ItemStatus.Done;
                         NextVendor(closeShop: false);
                     }
                     else { vs = VSub.Shop; wait = Ms(0.3, BuyDelay); }
                     break;
                 }
-                if (now - vT0 > TimeSpan.FromSeconds(10)) { VendorFail("a compra não foi confirmada (inventário cheio ou gil insuficiente?)"); return; }
+                if (now - vT0 > TimeSpan.FromSeconds(10)) { VendorFail(Loc.T("a compra não foi confirmada (inventário cheio ou gil insuficiente?)")); return; }
                 wait = now.AddSeconds(0.3); break;
             }
         }

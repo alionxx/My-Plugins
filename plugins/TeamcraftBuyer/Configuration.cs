@@ -55,4 +55,5 @@ public class Configuration : IPluginConfiguration
     public float WindowOpacity { get; set; } = 1f;
     public float UiScale { get; set; } = 1f;             // tamanho do texto e da interface
     public string SidebarMode { get; set; } = "auto";    // auto | full | compact
+    public string Language { get; set; } = "en";        // en | pt-BR
 }
