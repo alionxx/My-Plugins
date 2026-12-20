@@ -10,14 +10,14 @@ internal static class Theme
     // ---------- predefinições ----------
     public static readonly (string Name, uint Rgb)[] AccentPresets =
     {
-        ("Ouro", 0xE0AE4C), ("Rosa", 0xF29B92), ("Azul", 0x5B9BF0), ("Verde", 0x4CC38A),
-        ("Roxo", 0x9A7CF0), ("Ciano", 0x3FB8AF), ("Laranja", 0xEE8A3C), ("Vermelho", 0xE5594F),
+        ("Gold|Ouro", 0xE0AE4C), ("Pink|Rosa", 0xF29B92), ("Blue|Azul", 0x5B9BF0), ("Green|Verde", 0x4CC38A),
+        ("Purple|Roxo", 0x9A7CF0), ("Cyan|Ciano", 0x3FB8AF), ("Orange|Laranja", 0xEE8A3C), ("Red|Vermelho", 0xE5594F),
     };
 
     public static readonly (string Name, uint Rgb)[] BackgroundPresets =
     {
-        ("Grafite", 0x12141A), ("Carvão", 0x131313), ("Vinho", 0x150E10),
-        ("Floresta", 0x0E1512), ("Meia-noite", 0x0C1020), ("Ardósia", 0x1A1D24),
+        ("Graphite|Grafite", 0x12141A), ("Carvão", 0x131313), ("Wine|Vinho", 0x150E10),
+        ("Forest|Floresta", 0x0E1512), ("Midnight|Meia-noite", 0x0C1020), ("Ardósia", 0x1A1D24),
     };
 
     // ---------- cores (recalculadas por Configure) ----------

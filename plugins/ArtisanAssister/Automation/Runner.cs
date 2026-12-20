@@ -89,7 +89,7 @@ public sealed unsafe partial class Runner : IDisposable
     {
         Log.Add(new LogLine(DateTime.Now, text, kind));
         if (Log.Count > 300) Log.RemoveRange(0, Log.Count - 300);
-        var msg = "[Artisan Assister] " + (DryRun ? "[SIMULAÇÃO] " : "") + text;
+        var msg = "[Artisan Assister] " + (DryRun ? T("[SIMULATION] ", "[SIMULAÇÃO] ") : "") + text;
         if (kind == LogKind.Error) Plugin.Chat.PrintError(msg); else if (kind != LogKind.Info) Plugin.Chat.Print(msg);
         Plugin.Log.Info(text);
     }
@@ -112,7 +112,7 @@ public sealed unsafe partial class Runner : IDisposable
         StepIndex = 0; FinalSession = false; qsWarned = false;
         Paused = false; PauseRequested = false; pausedAt = null;
         StartedAt = DateTime.UtcNow;
-        Note($"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}.", LogKind.Good);
+        Note(T($"Starting at step {BatchIndex + 1} of {Plan.Batches.Count}.", $"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}."), LogKind.Good);
         LeaveCraftThenBell(false);
     }
 
@@ -120,7 +120,7 @@ public sealed unsafe partial class Runner : IDisposable
     {
         if (!Running || Paused) return;
         PauseRequested = true;
-        CurrentLabel = "Pausando no próximo ponto seguro...";
+        CurrentLabel = T("Pausing at the next safe point...", "Pausando no próximo ponto seguro...");
     }
 
     public void Resume()
@@ -129,7 +129,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (!Paused) return;
         Paused = false; PauseRequested = false;
         if (pausedAt is { } p) { StartedAt += DateTime.UtcNow - p; pausedAt = null; }
-        Note("Continuando.");
+        Note(T("Resuming.", "Continuando."));
         // o sino é refeito do zero (confere de novo o que falta); o craft continua na receita em que parou
         if (Phase is Phase.Bell or Phase.LeaveCraft) LeaveCraftThenBell(FinalSession);
         else if (Phase == Phase.Craft) cs = CSub.Start;
@@ -145,7 +145,7 @@ public sealed unsafe partial class Runner : IDisposable
         Phase = Phase.Idle; Paused = false; PauseRequested = false; pausedAt = null;
         CurrentLabel = "";
         if (PullMode) { PullMode = false; elapsedBefore = savedElapsed; }
-        Note("Parado.", LogKind.Warn);
+        Note(T("Stopped.", "Parado."), LogKind.Warn);
     }
 
     // ---------- puxar prontos (só retirada, sem craft) ----------
@@ -174,15 +174,15 @@ public sealed unsafe partial class Runner : IDisposable
         elapsedBefore = savedElapsed;
         Phase = Plan != null && DoneBatches.Count == Plan.Batches.Count && Plan.Batches.Count > 0 ? Phase.Finished : Phase.Idle;
         CurrentLabel = "";
-        Note("Itens prontos no inventário.", LogKind.Good);
+        Note(T("Finished items are in your inventory.", "Itens prontos no inventário."), LogKind.Good);
     }
 
     void PauseNow(string why, LogKind kind = LogKind.Warn)
     {
         Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
         RestoreQuickSynth();   // enquanto pausado, o Artisan volta ao normal (você pode craftar à mão)
-        CurrentLabel = "Pausado: " + why;
-        Note(why + " Resolva e clique em Continuar.", kind);
+        CurrentLabel = T("Paused: ", "Pausado: ") + why;
+        Note(why + T(" Fix it and click Resume.", " Resolva e clique em Continuar."), kind);
     }
 
     // ponto seguro: aplica a pausa pedida
@@ -191,8 +191,8 @@ public sealed unsafe partial class Runner : IDisposable
         if (!PauseRequested) return false;
         Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow;
         RestoreQuickSynth();
-        CurrentLabel = "Pausado";
-        Note("Pausado. Clique em Continuar para seguir de onde parou.", LogKind.Warn);
+        CurrentLabel = T("Paused", "Pausado");
+        Note(T("Paused. Click Resume to continue where it stopped.", "Pausado. Clique em Continuar para seguir de onde parou."), LogKind.Warn);
         return true;
     }
 
@@ -213,7 +213,7 @@ public sealed unsafe partial class Runner : IDisposable
         catch (Exception e)
         {
             Plugin.Log.Error(e, "ArtisanAssister: erro na execução");
-            PauseNow("Erro inesperado: " + e.Message, LogKind.Error);
+            PauseNow(T("Unexpected error: ", "Erro inesperado: ") + e.Message, LogKind.Error);
         }
     }
 
@@ -226,7 +226,7 @@ public sealed unsafe partial class Runner : IDisposable
     {
         FinalSession = final;
         Phase = Phase.LeaveCraft; leaveT0 = DateTime.UtcNow; leaveTries = 0;
-        CurrentLabel = "Fechando o caderno de receitas";
+        CurrentLabel = T("Closing the crafting log", "Fechando o caderno de receitas");
         wait = Ms(0.8);
     }
 
@@ -236,7 +236,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (ArtisanIpc.IsBusy()) { wait = now.AddSeconds(1); return; }
         if (now - leaveT0 > TimeSpan.FromSeconds(4) * (leaveTries + 1))
         {
-            if (++leaveTries > 4) { PauseNow("Não consegui sair do craft (feche o caderno de receitas)."); return; }
+            if (++leaveTries > 4) { PauseNow(T("Could not leave crafting (close the crafting log).", "Não consegui sair do craft (feche o caderno de receitas).")); return; }
         }
         Game.CloseCraftingLog();
         wait = now.AddSeconds(1);
@@ -249,7 +249,7 @@ public sealed unsafe partial class Runner : IDisposable
     void BeginCraft()
     {
         Phase = Phase.Craft; StepIndex = 0; cs = CSub.Start; stepTries = 0;
-        Note($"Etapa {BatchIndex + 1}: materiais prontos, craftando {CurrentBatch.Crafts.Count} receita(s).");
+        Note(T($"Step {BatchIndex + 1}: materials ready, crafting {CurrentBatch.Crafts.Count} recipe(s).", $"Etapa {BatchIndex + 1}: materiais prontos, craftando {CurrentBatch.Crafts.Count} receita(s)."));
         wait = Ms(1);
     }
 
@@ -268,14 +268,14 @@ public sealed unsafe partial class Runner : IDisposable
                 if (SafePoint()) return;
                 var left = step.Crafts - CraftsDone.GetValueOrDefault(key);
                 if (left <= 0) { Steps[key] = StepState.Done; NextStep(); return; }
-                if (!DryRun && !ArtisanIpc.Available) { PauseNow("O Artisan não está carregado."); return; }
-                if (!DryRun && ArtisanIpc.IsBusy()) { CurrentLabel = "Esperando o Artisan ficar livre"; wait = now.AddSeconds(1); return; }
+                if (!DryRun && !ArtisanIpc.Available) { PauseNow(T("Artisan is not loaded.", "O Artisan não está carregado.")); return; }
+                if (!DryRun && ArtisanIpc.IsBusy()) { CurrentLabel = T("Waiting for Artisan to be free", "Esperando o Artisan ficar livre"); wait = now.AddSeconds(1); return; }
 
                 Steps[key] = StepState.Crafting;
-                CurrentLabel = $"Craftando {name}: {left}x ({StepIndex + 1}/{batch.Crafts.Count})";
+                CurrentLabel = T($"Crafting {name}: {left}x ({StepIndex + 1}/{batch.Crafts.Count})", $"Craftando {name}: {left}x ({StepIndex + 1}/{batch.Crafts.Count})");
                 if (DryRun)
                 {
-                    Note($"mandaria ao Artisan: {left}x {name} (receita {step.RecipeId}).");
+                    Note(T($"would send to Artisan: {left}x {name} (recipe {step.RecipeId}).", $"mandaria ao Artisan: {left}x {name} (receita {step.RecipeId})."));
                     CraftsDone[key] = step.Crafts; Steps[key] = StepState.Done;
                     NextStep(); wait = now.AddSeconds(0.4); return;
                 }
@@ -284,8 +284,8 @@ public sealed unsafe partial class Runner : IDisposable
                 var ask = quick ? Math.Min(left, MaxQuickSynth) : left;
                 stepBefore = StockTracker.InInventory(step.ItemId);
                 stepAsked = ask;
-                if (!ArtisanIpc.Craft(step.RecipeId, ask)) { PauseNow($"O Artisan recusou a receita de {name}."); return; }
-                Note($"Artisan{(quick ? " (quick synth)" : "")}: {ask}x {name}" + (ask < left ? $" (de {left})." : "."));
+                if (!ArtisanIpc.Craft(step.RecipeId, ask)) { PauseNow(T($"Artisan refused the recipe for {name}.", $"O Artisan recusou a receita de {name}.")); return; }
+                Note($"Artisan{(quick ? " (quick synth)" : "")}: {ask}x {name}" + (ask < left ? T($" (of {left}).", $" (de {left}).") : "."));
                 cT0 = now; cs = CSub.WaitStart; wait = now.AddSeconds(1.5); return;
             }
 
@@ -298,7 +298,7 @@ public sealed unsafe partial class Runner : IDisposable
             case CSub.WaitDone:
             {
                 var made = Math.Max(0, StockTracker.InInventory(step.ItemId) - stepBefore) / Math.Max(1, step.Yield);
-                CurrentLabel = $"Craftando {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})";
+                CurrentLabel = T($"Crafting {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})", $"Craftando {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})");
                 if (ArtisanIpc.IsBusy()) { idleSince = DateTime.MinValue; wait = now.AddSeconds(1); return; }
                 // livre por 2 s seguidos = terminou
                 if (idleSince == DateTime.MinValue) { idleSince = now; wait = now.AddSeconds(0.5); return; }
@@ -321,12 +321,12 @@ public sealed unsafe partial class Runner : IDisposable
                 if (made >= stepAsked) { cs = CSub.Start; wait = Ms(1); return; }
                 if (stepTries++ < cfg.MaxCraftRetries)
                 {
-                    Note($"{name}: saíram {made} de {stepAsked}. Tentando de novo os {left} que faltam.", LogKind.Warn);
+                    Note(T($"{name}: got {made} of {stepAsked}. Retrying the {left} left.", $"{name}: saíram {made} de {stepAsked}. Tentando de novo os {left} que faltam."), LogKind.Warn);
                     cs = CSub.Start; wait = Ms(2); return;
                 }
                 Steps[key] = StepState.Failed; stepTries = 0;
                 cs = CSub.Start;
-                PauseNow($"{name}: faltaram {left} craft(s). Confira materiais, nível do job e o Artisan.", LogKind.Error);
+                PauseNow(T($"{name}: {left} craft(s) missing. Check materials, job level and Artisan.", $"{name}: faltaram {left} craft(s). Confira materiais, nível do job e o Artisan."), LogKind.Error);
                 return;
             }
         }
@@ -337,7 +337,7 @@ public sealed unsafe partial class Runner : IDisposable
     void FinishBatch()
     {
         DoneBatches.Add(BatchIndex);
-        Note($"Etapa {BatchIndex + 1} de {Plan!.Batches.Count} concluída.", LogKind.Good);
+        Note(T($"Step {BatchIndex + 1} of {Plan!.Batches.Count} done.", $"Etapa {BatchIndex + 1} de {Plan!.Batches.Count} concluída."), LogKind.Good);
         if (BatchIndex + 1 < Plan.Batches.Count)
         {
             BatchIndex++;
@@ -361,7 +361,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (!qsWarned)
         {
             qsWarned = true;
-            Note("Não consegui ligar o quick synth do Artisan por aqui. Ligue \"Use Quick Synthesis where possible\" no Artisan (Endurance); sem isso ele crafta normal.", LogKind.Warn);
+            Note(T("Could not turn on Artisan's quick synth from here. Turn on \"Use Quick Synthesis where possible\" in Artisan (Endurance); otherwise it crafts normally.", "Não consegui ligar o quick synth do Artisan por aqui. Ligue \"Use Quick Synthesis where possible\" no Artisan (Endurance); sem isso ele crafta normal."), LogKind.Warn);
         }
         return cur == true;
     }
@@ -379,6 +379,7 @@ public sealed unsafe partial class Runner : IDisposable
         RestoreQuickSynth();
         elapsedBefore = Elapsed;
         Phase = Phase.Finished; CurrentLabel = "";
-        Note($"Tudo pronto: {Plan!.Batches.Count} etapa(s), {CraftsFinished} craft(s) em {(int)Elapsed.TotalMinutes} min.", LogKind.Good);
+        Note(T($"All done: {Plan!.Batches.Count} step(s), {CraftsFinished} craft(s) in {(int)Elapsed.TotalMinutes} min.", $"Tudo pronto: {Plan!.Batches.Count} etapa(s), {CraftsFinished} craft(s) em {(int)Elapsed.TotalMinutes} min."), LogKind.Good);
+
     }
 }

@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         cfg = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Loc.Pt = cfg.Language == "pt";
         Theme.Configure(cfg.AccentColor, cfg.BackgroundColor, cfg.WindowOpacity, cfg.UiScale);
         Fonts = new Fonts(cfg.UiScale);
         var data = new GameData();
@@ -52,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
         foreach (var c in Commands)
             Cmd.AddHandler(c, new CommandInfo(OnCommand)
             {
-                HelpMessage = "abre a janela | pause = pausa ou continua | stop = para | dry = liga/desliga simulação",
+                HelpMessage = T("opens the window | pause = pause or resume | stop = stop | dry = toggle simulation", "abre a janela | pause = pausa ou continua | stop = para | dry = liga/desliga simulação"),
                 ShowInHelp = c == Commands[0],
             });
     }
@@ -64,14 +65,14 @@ public sealed class Plugin : IDalamudPlugin
             case "stop": runner.Stop(); break;
             case "pause":
             case "resume":
-                if (!runner.Running) Chat.Print("[Artisan Assister] Nada em andamento.");
+                if (!runner.Running) Chat.Print("[Artisan Assister] " + T("Nothing running.", "Nada em andamento."));
                 else if (runner.Paused || runner.PauseRequested) runner.Resume();
                 else runner.Pause();
                 break;
             case "dry":
                 runner.DryRun = !runner.DryRun;
-                Chat.Print(runner.DryRun ? "[Artisan Assister] Simulação ligada: não mexe nos retainers nem crafta."
-                                         : "[Artisan Assister] Simulação desligada.");
+                Chat.Print("[Artisan Assister] " + (runner.DryRun ? T("Simulation on: no retainer actions, no crafting.", "Simulação ligada: não mexe nos retainers nem crafta.")
+                                         : T("Simulation off.", "Simulação desligada.")));
                 break;
             default: win.IsOpen = !win.IsOpen; break;
         }
