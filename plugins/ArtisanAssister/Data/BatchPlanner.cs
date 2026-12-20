@@ -111,7 +111,7 @@ public static class BatchPlanner
         if (plan.Batches.Count == 0)
         {
             // nem uma unidade de cada por etapa cabe: monta uma etapa por unidade do maior e avisa
-            plan.Error = "Mesmo dividindo ao máximo, uma etapa não cabe nos limites. Libere espaço no inventário ou reduza a folga.";
+            plan.Error = T("Even split as much as possible, a step does not fit the limits. Free inventory space or lower the margin.", "Mesmo dividindo ao máximo, uma etapa não cabe nos limites. Libere espaço no inventário ou reduza a folga.");
             plan.Batches.AddRange(Split(targets, (int)maxUnits, data, pool));
         }
 

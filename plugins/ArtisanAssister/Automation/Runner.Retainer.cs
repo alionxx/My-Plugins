@@ -29,9 +29,9 @@ public sealed unsafe partial class Runner
             // só retirar: a meta é ter no inventário a quantidade pedida de cada item
             foreach (var (id, q) in pullTargets) need[id] = q;
             if (!AnyNeed()) { EndPull(); return; }
-            Note($"Puxando {need.Count(kv => NeedLeft(kv.Key) > 0)} item(ns) dos retainers para o inventário.");
+            Note(T($"Pulling {need.Count(kv => NeedLeft(kv.Key) > 0)} item(s) from the retainers to the inventory.", $"Puxando {need.Count(kv => NeedLeft(kv.Key) > 0)} item(ns) dos retainers para o inventário."));
             ri = 0; rTries = 0; rs = RSub.Start;
-            CurrentLabel = "Indo ao sino de retainer";
+            CurrentLabel = T("Going to the summoning bell", "Indo ao sino de retainer");
             wait = Ms(0.5);
             return;
         }
@@ -57,10 +57,10 @@ public sealed unsafe partial class Runner
         }
         var dep = depositIds.Count(id => DepositLeft(id) > 0);
         var wd = need.Count(kv => NeedLeft(kv.Key) > 0);
-        Note(final ? $"Guardando tudo nos retainers ({dep} item(ns))."
-                   : $"Etapa {BatchIndex + 1}: guardar {dep} item(ns), retirar {wd} material(is).");
+        Note(final ? T($"Storing everything in the retainers ({dep} item(s)).", $"Guardando tudo nos retainers ({dep} item(ns)).")
+                   : T($"Step {BatchIndex + 1}: store {dep} item(s), withdraw {wd} material(s).", $"Etapa {BatchIndex + 1}: guardar {dep} item(ns), retirar {wd} material(is)."));
         ri = 0; rTries = 0; rs = RSub.Start;
-        CurrentLabel = "Indo ao sino de retainer";
+        CurrentLabel = T("Going to the summoning bell", "Indo ao sino de retainer");
         wait = Ms(0.5);
     }
 
@@ -95,7 +95,7 @@ public sealed unsafe partial class Runner
                 if (DryRun) { DryBell(); return; }
                 var bell = Game.NearestBell();
                 if (bell != null && Game.Dist(bell.Position) < 4.5f) { rs = RSub.Interact; break; }
-                if (!cfg.UseLifestreamBell) { BellFail("fique perto de um sino de retainer (ou ligue \"Ir ao sino com Lifestream\" nas Configurações)"); return; }
+                if (!cfg.UseLifestreamBell) { BellFail(T("stand near a summoning bell (or turn on \"Go to a bell with Lifestream\" in Settings)", "fique perto de um sino de retainer (ou ligue \"Ir ao sino com Lifestream\" nas Configurações)")); return; }
                 Plugin.Cmd.ProcessCommand("/li binn");
                 rT0 = now; rs = RSub.WaitBell; wait = now.AddSeconds(4); break;
             }
@@ -106,10 +106,10 @@ public sealed unsafe partial class Runner
                 if (bell != null && Game.Dist(bell.Position) < 4.5f && !Game.LifestreamBusy) { rs = RSub.Interact; wait = now.AddSeconds(1); break; }
                 if (!Game.LifestreamBusy && now - rT0 > TimeSpan.FromSeconds(30))
                 {
-                    if (++rTries >= 3) { BellFail("não cheguei ao sino (o /li binn do Lifestream não terminou)"); return; }
+                    if (++rTries >= 3) { BellFail(T("did not reach the bell (Lifestream's /li binn did not finish)", "não cheguei ao sino (o /li binn do Lifestream não terminou)")); return; }
                     Plugin.Cmd.ProcessCommand("/li binn"); rT0 = now;
                 }
-                if (now - rT0 > TimeSpan.FromSeconds(420)) { BellFail("tempo esgotado indo ao sino"); return; }
+                if (now - rT0 > TimeSpan.FromSeconds(420)) { BellFail(T("timed out going to the bell", "tempo esgotado indo ao sino")); return; }
                 wait = now.AddSeconds(1); break;
             }
 
@@ -126,7 +126,7 @@ public sealed unsafe partial class Runner
                 if (Game.ReadyAddon("RetainerList") != null) { rs = RSub.Pick; wait = Ms(0.3); break; }
                 if (now - rT0 > TimeSpan.FromSeconds(10))
                 {
-                    if (++rTries >= 4) { BellFail("a lista de retainers não abriu"); return; }
+                    if (++rTries >= 4) { BellFail(T("the retainer list did not open", "a lista de retainers não abriu")); return; }
                     rs = RSub.Interact;
                 }
                 wait = now.AddSeconds(0.5); break;
@@ -160,7 +160,7 @@ public sealed unsafe partial class Runner
                     Game.Fire(menu, true, idx < 0 ? 0 : idx);
                     rT0 = now; rs = RSub.WaitInv; wait = now.AddSeconds(0.4); break;
                 }
-                if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail("o menu do retainer não abriu"); return; }
+                if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail(T("the retainer menu did not open", "o menu do retainer não abriu")); return; }
                 wait = now.AddSeconds(0.15); break;
             }
 
@@ -174,7 +174,7 @@ public sealed unsafe partial class Runner
                         rs = RSub.Deposit; wait = Fast(0.3); break;
                     }
                 }
-                if (now - rT0 > TimeSpan.FromSeconds(12)) { BellFail("o inventário do retainer não abriu"); return; }
+                if (now - rT0 > TimeSpan.FromSeconds(12)) { BellFail(T("the retainer inventory did not open", "o inventário do retainer não abriu")); return; }
                 wait = now.AddSeconds(0.1); break;
 
             case RSub.Deposit: DepositStep(now); break;
@@ -183,7 +183,7 @@ public sealed unsafe partial class Runner
                 if (StockTracker.InInventory(movingId) < invBefore)
                 {
                     DepositsMade++;
-                    Note($"Guardado: {invBefore - StockTracker.InInventory(movingId):N0}x {data.Name(movingId)}.");
+                    Note(T("Stored: ", "Guardado: ") + $"{invBefore - StockTracker.InInventory(movingId):N0}x {data.Name(movingId)}.");
                     rs = RSub.Deposit; wait = Fast(0.15); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(5)) { fullHere.Add(movingId); rs = RSub.Deposit; break; }
@@ -207,7 +207,7 @@ public sealed unsafe partial class Runner
                     if (value <= 0 || numTries >= 3)
                     {
                         num->Close(true);
-                        if (value > 0) Note($"A janela de quantidade de {data.Name(movingId)} não aceitou o valor.", LogKind.Warn);
+                        if (value > 0) Note(T($"The quantity window for {data.Name(movingId)} did not accept the value.", $"A janela de quantidade de {data.Name(movingId)} não aceitou o valor."), LogKind.Warn);
                         skipHere.Add(movingId); numSeen = numFired = DateTime.MinValue; numTries = 0;
                         rs = RSub.Withdraw; wait = now.AddSeconds(0.3); break;
                     }
@@ -231,12 +231,12 @@ public sealed unsafe partial class Runner
                 if (have >= invBefore + expected || (have > invBefore && now - rT0 > TimeSpan.FromSeconds(2)))
                 {
                     Withdrawals++; ctxTries = 0;
-                    Note($"Retirado: {have - invBefore:N0}x {data.Name(movingId)}.");
+                    Note(T("Withdrawn: ", "Retirado: ") + $"{have - invBefore:N0}x {data.Name(movingId)}.");
                     rs = RSub.Withdraw; wait = Fast(0.15); break;
                 }
                 if (now - rT0 > TimeSpan.FromSeconds(6))
                 {
-                    Note($"Não consegui retirar {data.Name(movingId)} deste retainer (inventário cheio?).", LogKind.Warn);
+                    Note(T($"Could not withdraw {data.Name(movingId)} from this retainer (inventory full?).", $"Não consegui retirar {data.Name(movingId)} deste retainer (inventário cheio?)."), LogKind.Warn);
                     skipHere.Add(movingId); rs = RSub.Withdraw; break;
                 }
                 wait = now.AddSeconds(0.05); break;
@@ -263,7 +263,7 @@ public sealed unsafe partial class Runner
                     Game.Fire(menu, true, idx >= 0 ? idx : Math.Max(0, entries.Count - 1));
                     wait = now.AddSeconds(0.3); break;
                 }
-                if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail("não consegui sair do menu do retainer"); return; }
+                if (now - rT0 > TimeSpan.FromSeconds(15)) { BellFail(T("could not leave the retainer menu", "não consegui sair do menu do retainer")); return; }
                 wait = now.AddSeconds(0.1); break;
             }
 
@@ -276,7 +276,7 @@ public sealed unsafe partial class Runner
                     // puxar prontos: traz o que couber e termina (o que não coube só é avisado)
                     var left = need.Keys.Where(id => NeedLeft(id) > 0).ToList();
                     if (left.Count > 0)
-                        Note($"Não couberam ou não estavam nos retainers: {string.Join(", ", left.Take(6).Select(id => $"{NeedLeft(id):N0}x {data.Name(id)}"))}{(left.Count > 6 ? "..." : "")}.", LogKind.Warn);
+                        Note(T("Did not fit or were not in the retainers: ", "Não couberam ou não estavam nos retainers: ") + $"{string.Join(", ", left.Take(6).Select(id => $"{NeedLeft(id):N0}x {data.Name(id)}"))}{(left.Count > 6 ? "..." : "")}.", LogKind.Warn);
                     EndPull();
                     break;
                 }
@@ -285,11 +285,11 @@ public sealed unsafe partial class Runner
                 if (missing.Count > 0)
                 {
                     var txt = string.Join(", ", missing.Take(6).Select(id => $"{NeedLeft(id):N0}x {data.Name(id)}"));
-                    PauseNow($"Faltam materiais para a etapa {BatchIndex + 1}: {txt}{(missing.Count > 6 ? "..." : "")}.", LogKind.Error);
+                    PauseNow(T($"Missing materials for step {BatchIndex + 1}: ", $"Faltam materiais para a etapa {BatchIndex + 1}: ") + $"{txt}{(missing.Count > 6 ? "..." : "")}.", LogKind.Error);
                     return;
                 }
                 if (AnyDeposit())
-                    Note("Algumas coisas não couberam nos retainers e ficaram no inventário.", LogKind.Warn);
+                    Note(T("Some items did not fit in the retainers and stayed in the inventory.", "Algumas coisas não couberam nos retainers e ficaram no inventário."), LogKind.Warn);
                 if (FinalSession) Finish(); else BeginCraft();
                 wait = Ms(1); break;
             }
@@ -392,7 +392,7 @@ public sealed unsafe partial class Runner
             bool crystal = GameData.IsCrystal(id);
             if (!crystal && StockTracker.FreeBagSlots() == 0)
             {
-                Note("Inventário cheio: não dá para retirar mais.", LogKind.Warn);
+                Note(T("Inventory full: cannot withdraw more.", "Inventário cheio: não dá para retirar mais."), LogKind.Warn);
                 break;
             }
 
@@ -462,7 +462,7 @@ public sealed unsafe partial class Runner
         else
         {
             menu->Close(true);
-            Note($"Não dá para retirar só parte de {data.Name(movingId)} aqui.", LogKind.Warn);
+            Note(T($"Cannot withdraw only part of {data.Name(movingId)} here.", $"Não dá para retirar só parte de {data.Name(movingId)} aqui."), LogKind.Warn);
             skipHere.Add(movingId); rs = RSub.Withdraw; wait = now.AddSeconds(0.2);
             return;
         }
@@ -474,8 +474,8 @@ public sealed unsafe partial class Runner
     // simulação: só conta o que faria
     void DryBell()
     {
-        foreach (var id in depositIds) if (DepositLeft(id) > 0) Note($"guardaria {DepositLeft(id):N0}x {data.Name(id)}.");
-        foreach (var id in need.Keys) if (NeedLeft(id) > 0) Note($"retiraria {NeedLeft(id):N0}x {data.Name(id)}.");
+        foreach (var id in depositIds) if (DepositLeft(id) > 0) Note(T("would store ", "guardaria ") + $"{DepositLeft(id):N0}x {data.Name(id)}.");
+        foreach (var id in need.Keys) if (NeedLeft(id) > 0) Note(T("would withdraw ", "retiraria ") + $"{NeedLeft(id):N0}x {data.Name(id)}.");
         if (PullMode) EndPull();
         else if (FinalSession) Finish(); else BeginCraft();
     }

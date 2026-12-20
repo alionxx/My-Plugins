@@ -59,6 +59,7 @@ public class Configuration : IPluginConfiguration
     public uint BackgroundColor { get; set; } = 0x12141A;
     public float WindowOpacity { get; set; } = 1f;
     public float UiScale { get; set; } = 1f;
+    public string Language { get; set; } = "en";        // en | pt
     public string SidebarMode { get; set; } = "auto";   // auto | full | compact
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
