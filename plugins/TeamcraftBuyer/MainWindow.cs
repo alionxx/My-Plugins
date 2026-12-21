@@ -1019,6 +1019,7 @@ public class MainWindow : Window
             if (buyer.CurrentLabel != "") Widgets.Dim(buyer.CurrentLabel);
             else Widgets.Muted(running ? Loc.T("Preparando...") : plan == null ? Loc.T("Calcule uma rota para começar.") : Loc.T("Pronto para começar."));
             if (buyer.Summary != "") ImGui.TextColored(Theme.Accent, buyer.Summary);
+            if (buyer.BlockedWorlds.Count > 0) ImGui.TextColored(Theme.Warning, Loc.F("Mundos ignorados nesta execução: {0}", string.Join(", ", buyer.BlockedWorlds)));
             if (running) Widgets.Muted(Loc.F("Termina por volta de {0}", (DateTime.Now + buyer.Remaining()).ToString("HH:mm")));
             ImGui.Dummy(new Vector2(0, 4 * S));
 

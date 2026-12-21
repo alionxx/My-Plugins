@@ -19,6 +19,11 @@ public static class Loc
 
     static readonly Dictionary<string, string> En = new()
     {
+        // ---------- mundos congestionados ----------
+        ["mundo congestionado"] = "world is congested",
+        ["a viagem não começou depois de 2 tentativas"] = "the trip did not start after 2 attempts",
+        ["[TCBuy] {0}: {1}. Fica de fora até o fim desta execução; o que ia ser comprado lá vai para outros mundos."] = "[TCBuy] {0}: {1}. Skipping it until this run ends; what was planned there moves to other worlds.",
+        ["Mundos ignorados nesta execução: {0}"] = "Worlds skipped this run: {0}",
         // ---------- depósito de itens de NPC ----------
         ["Depositando nos retainers"] = "Depositing into retainers",
         ["Depositando: retainer {0}/{1}"] = "Depositing: retainer {0}/{1}",
@@ -297,7 +302,6 @@ public static class Loc
         ["[TCBuy] Re-checando no Universalis ({0}/{1}): {2}"] = "[TCBuy] Rechecking on Universalis ({0}/{1}): {2}",
         ["[TCBuy] Comprou {0} unidades, mas o plano era {1}. A ordem da lista não bate: PARANDO por segurança."] = "[TCBuy] Bought {0} units, but the plan was {1}. The list order does not match: STOPPING for safety.",
         ["[TCBuy] {0}: {1}/{2} no total, gasto {3} gil."] = "[TCBuy] {0}: {1}/{2} in total, spent {3} gil.",
-        ["[TCBuy] A viagem para {0} não começou depois de 3 tentativas. Parando."] = "[TCBuy] Travel to {0} did not start after 3 attempts. Stopping.",
         ["Indo ao Market Board de {0}"] = "Going to the Market Board of {0}",
         ["Viajando para {0}"] = "Travelling to {0}",
         ["A viagem para {0} não começou"] = "Travel to {0} did not start",
