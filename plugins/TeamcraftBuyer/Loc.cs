@@ -21,7 +21,8 @@ public static class Loc
     {
         // ---------- depósito parcial pelo menu ----------
         ["[TCBuy] O menu do {0} não abriu; tentando o próximo retainer."] = "[TCBuy] The {0} menu did not open; trying the next retainer.",
-        ["[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}."] = "[TCBuy] The {0} menu has no entrust option: {1}.",
+        ["[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}."] = "[TCBuy] The {0} menu has no entrust option (actions: {1}).",
+        ["apareceu uma janela de quantidade que não é a do depósito; deixei para você"] = "a quantity window that is not the deposit one appeared; left it for you",
         // ---------- mundos proibidos ----------
         ["Mundos proibidos"] = "Avoided worlds",
         ["O plugin nunca compra nem viaja para estes mundos. Separe por vírgula. Vale no próximo cálculo de rota."] = "The plugin never buys on or travels to these worlds. Separate with commas. Applies from the next route calculation.",

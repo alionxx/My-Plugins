@@ -1,5 +1,7 @@
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
@@ -46,12 +48,35 @@ public unsafe partial class AutoBuyer
         return null;
     }
 
-    // Opções do menu do clique direito: AtkValues[0] = quantidade; os textos começam em AtkValues[7].
-    static List<string> ContextEntries(AtkUnitBase* menu)
+    // Menu do clique direito: o código de cada opção (não o texto). 18 = "Entrust to Retainer"; 1 = "Sell".
+    const byte EntrustToRetainer = 18;
+    const uint DepositPromptText = 2897;          // texto da janela de quantidade do depósito ("Select amount to deposit")
+
+    static List<byte> ContextActions(AgentInventoryContext* agent)
     {
-        var all = Game.Strings(menu);
-        int count = menu->AtkValuesCount > 0 ? (int)menu->AtkValues[0].UInt : 0;
-        return all.Skip(7).Take(Math.Max(0, count)).ToList();
+        var list = new List<byte>();
+        for (int i = 0; i < agent->ContextItemCount && agent->ContexItemStartIndex + i < agent->EventIds.Length; i++)
+            list.Add((byte)agent->EventIds[agent->ContexItemStartIndex + i]);
+        return list;
+    }
+
+    static void CloseContextMenu(AgentInventoryContext* agent, AtkUnitBase* menu)
+    {
+        agent->AgentInterface.Hide();
+        if (menu != null) menu->Hide(false, true, 0);
+    }
+
+    // Janela de quantidade: só responde se for a do depósito. Devolve false se for outra janela.
+    bool AnswerDepositAmount(AtkUnitBase* numeric)
+    {
+        if (numeric->AtkValuesCount < 7) return false;
+        var v = (AddonInputNumeric.InputNumericAtkValues*)numeric->AtkValues;
+        var prompt = Game.Strings(numeric)[6];       // PromptText (o primeiro texto é o do botão OK)
+        var expected = RaptureTextModule.Instance()->GetAddonText(DepositPromptText).ToString();
+        if (v->MinValue.Type != AtkValueType.UInt || v->MaxValue.Type != AtkValueType.UInt || prompt != expected) return false;
+        int amount = (int)Math.Clamp((uint)dAmount, v->MinValue.UInt, v->MaxValue.UInt);
+        numeric->FireCallbackInt(amount);
+        return true;
     }
 
     static (int Slot, int Qty) SlotOf(InventoryType type, uint id)
@@ -218,9 +243,12 @@ public unsafe partial class AutoBuyer
             {
                 // "Select amount to deposit": preenche com o que cabe no retainer e confirma
                 var amount = Game.ReadyAddon("InputNumeric");
-                if (amount != null) { Game.Fire(amount, true, dAmount); wait = now.AddSeconds(0.6); break; }
-                var stray = Game.ReadyAddon("ContextMenu");
-                if (stray != null && now - dT0 > TimeSpan.FromSeconds(1.5)) stray->Close(true);
+                if (amount != null)
+                {
+                    if (!AnswerDepositAmount(amount))
+                    { DepositFail(Loc.T("apareceu uma janela de quantidade que não é a do depósito; deixei para você")); return; }
+                    wait = now.AddSeconds(0.6); break;
+                }
                 int qty = dVendor ? BagCount(dMoving) : SlotOf(InventoryType.Crystals, dMoving).Qty;
                 if (qty < dBefore)
                 {
@@ -252,17 +280,20 @@ public unsafe partial class AutoBuyer
                     Plugin.Chat.PrintError(Loc.F("[TCBuy] O menu do {0} não abriu; tentando o próximo retainer.", CrystalTracker.NameOf(dMoving)));
                     dFull.Add(dMoving); ds = DSub.Move; break;
                 }
-                var entries = ContextEntries(menu);
-                int idx = entries.FindIndex(e => e.Contains("Entrust", StringComparison.OrdinalIgnoreCase) && e.Contains("Quantity", StringComparison.OrdinalIgnoreCase));
-                if (idx < 0) idx = entries.FindIndex(e => e.Contains("Entrust", StringComparison.OrdinalIgnoreCase));
+                // escolhe pela AÇÃO da opção (como o QuickTransfer), nunca pela posição do texto;
+                // sem "Entrust to Retainer" no menu, fecha sem clicar em nada
+                var agent = AgentInventoryContext.Instance();
+                var actions = ContextActions(agent);
+                int idx = actions.IndexOf(EntrustToRetainer);
                 if (idx < 0)
                 {
-                    menu->Close(true);
+                    CloseContextMenu(agent, menu);
                     if (dOwner++ == 0) { ds = DSub.Context; wait = now.AddSeconds(0.4); break; }
-                    Plugin.Chat.PrintError(Loc.F("[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}.", CrystalTracker.NameOf(dMoving), string.Join(" | ", entries)));
+                    Plugin.Chat.PrintError(Loc.F("[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}.", CrystalTracker.NameOf(dMoving), string.Join(" | ", actions)));
                     dFull.Add(dMoving); ds = DSub.Move; break;
                 }
-                Game.Fire(menu, true, 0, idx, 0, 0, 0);
+                Game.Fire(menu, false, 0, idx, 0u, 0, 0);
+                CloseContextMenu(agent, menu);
                 // a janela "Select amount to deposit" é respondida em WaitMove com dAmount
                 dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); break;
             }
