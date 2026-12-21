@@ -91,6 +91,43 @@ public static class Planner
         return (trips, stacks);
     }
 
+    // Depósito de cristais: quais retainers abrir, e em que ordem, para guardar tudo abrindo o MENOR número deles.
+    // retainers[i] = cristais que o retainer na posição i da lista do sino tem (null = nunca aberto, sem dados);
+    // move = cristais a depositar. Um tipo pode ser dividido: cada retainer aberto é enchido até o limite (cap)
+    // e o resto vai para o próximo; por isso basta que a soma do espaço livre dos escolhidos cubra cada tipo.
+    // Os retainers sem dados e os que sobrarem vêm depois, como reserva caso os dados estejam desatualizados.
+    public static List<int> RetainerOrder(IReadOnlyList<IReadOnlyDictionary<uint, int>?> retainers, IReadOnlyDictionary<uint, int> move, int cap)
+    {
+        var types = move.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList();
+        var known = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] != null).ToList();
+        int Room(int i, uint id) => Math.Max(0, cap - retainers[i]!.GetValueOrDefault(id));
+        // quanto de cada tipo dá para guardar nos conhecidos (pode ser menos que o total, se não houver espaço)
+        var goal = types.ToDictionary(id => id, id => Math.Min(move[id], known.Sum(i => Room(i, id))));
+
+        // menor conjunto de retainers conhecidos cujo espaço somado guarda tudo isso (até 10 retainers: 1024 combinações);
+        // no empate, o de mais espaço livre
+        List<int> best = new();
+        if (goal.Values.Any(v => v > 0) && known.Count <= 16)
+        {
+            int bestMask = 0, bestSize = int.MaxValue; long bestRoom = -1;
+            for (int mask = 1; mask < 1 << known.Count; mask++)
+            {
+                int size = System.Numerics.BitOperations.PopCount((uint)mask);
+                if (size > bestSize) continue;
+                var set = known.Where((_, b) => (mask >> b & 1) != 0).ToList();
+                if (!types.All(id => set.Sum(i => Room(i, id)) >= goal[id])) continue;
+                long room = types.Sum(id => (long)set.Sum(i => Room(i, id)));
+                if (size < bestSize || room > bestRoom) { bestMask = mask; bestSize = size; bestRoom = room; }
+            }
+            // abre primeiro os de mais espaço: enche cada um até o limite antes de passar ao próximo
+            best = known.Where((_, b) => (bestMask >> b & 1) != 0)
+                .OrderByDescending(i => types.Sum(id => Math.Min(Room(i, id), move[id]))).ToList();
+        }
+        // primeiro os escolhidos; depois os sem dados (podem ter espaço para o resto); por fim os demais
+        var unknown = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] == null);
+        return best.Concat(unknown).Concat(known.Except(best)).ToList();
+    }
+
     // Monta a rota. ORDEM: 0) separa o que sai mais barato no vendedor NPC; 1) escolhe ofertas e servidores so pelo CUSTO;
     // 2) so DEPOIS aplica o limite de gasto extra.
     public static PlanResult Build(List<Need> needsIn, Dictionary<uint, List<Listing>> offers,

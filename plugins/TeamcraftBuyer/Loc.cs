@@ -30,7 +30,8 @@ public static class Loc
         ["Mundos ignorados nesta execução: {0}"] = "Worlds skipped this run: {0}",
         // ---------- depósito de itens de NPC ----------
         ["Depositando nos retainers"] = "Depositing into retainers",
-        ["Depositando: retainer {0}/{1}"] = "Depositing: retainer {0}/{1}",
+        ["Depositando: retainer {0} ({1}/{2} da lista)"] = "Depositing: retainer {0} ({1}/{2} in the list)",
+        ["[TCBuy] Depósito: {0} retainer(s) bastam: {1}."] = "[TCBuy] Deposit: {0} retainer(s) are enough: {1}.",
         ["[TCBuy] Vendedor {0} ({1}): {2}. Pulando (não troco pelo Market Board, que sai mais caro)."] = "[TCBuy] Vendor {0} ({1}): {2}. Skipping (not switching to the Market Board, which costs more).",
         ["[TCBuy] {0}: {1}. Pausado; use Continuar depois de resolver."] = "[TCBuy] {0}: {1}. Paused; use Resume once you have fixed it.",
         ["[TCBuy] Inventário cheio ({0}: {1}/{2}). Depositando nos retainers e voltando ao vendedor."] = "[TCBuy] Inventory full ({0}: {1}/{2}). Depositing into retainers, then going back to the vendor.",

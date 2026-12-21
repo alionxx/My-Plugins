@@ -315,7 +315,7 @@ public unsafe partial class AutoBuyer : IDisposable
         switch (State)
         {
             case Step.Vendor: vs = VSub.Start; vTries = 0; break;           // refaz o caminho até o vendedor (pula o que ja foi feito)
-            case Step.Deposit: ds = DSub.Start; ri = 0; dTries = 0; break;   // volta ao sino e tenta todos os retainers de novo
+            case Step.Deposit: ds = DSub.Start; ri = 0; dQueue = null; dTries = 0; break;   // volta ao sino e tenta todos os retainers de novo
             case Step.Replan: break;
             default:
                 resuming = State is Step.Buying or Step.Confirm or Step.Search;

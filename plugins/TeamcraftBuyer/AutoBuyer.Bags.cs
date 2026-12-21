@@ -59,7 +59,7 @@ public unsafe partial class AutoBuyer
         dVendor = true; dMoved = 0; dStart = DateTime.UtcNow;
         dTrigger = vendors[vi].Item.Id;
         dIds = vendors.Take(vi + 1).Select(v => v.Item.Id).ToHashSet();
-        ri = 0; dTries = 0; ds = DSub.Start; State = Step.Deposit;
+        ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
         wait = Ms(1);
     }
 
@@ -77,7 +77,7 @@ public unsafe partial class AutoBuyer
             // completa uma pilha existente se couber inteira; senão, usa um espaço vazio
             var dst = theirs.Where(t => t.Id == src.Id && t.Qty + src.Qty <= stack).Concat(theirs.Where(t => t.Id == 0)).Take(1).ToList();
             if (dst.Count == 0) { dFull.Add(src.Id); continue; }
-            dMoving = src.Id; dBefore = BagCount(src.Id);
+            dMoving = src.Id; dBefore = BagCount(src.Id); dAmount = src.Qty;
             InventoryManager.Instance()->MoveItemSlot(src.Bag, (ushort)src.Index, dst[0].Bag, (ushort)dst[0].Index, true);
             dT0 = now;
             return true;
