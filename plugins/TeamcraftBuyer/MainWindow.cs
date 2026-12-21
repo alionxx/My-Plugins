@@ -601,12 +601,13 @@ public class MainWindow : Window
         var items = stops.SelectMany(s => s.Buys).Select(b => b.Item.Id).Concat(plan.Vendor.Select(v => v.Item.Id)).Distinct().Count();
         var dcs = stops.Select(s => s.Dc).Distinct().Count();
         long saved = plan.Vendor.Where(v => v.MbCost != long.MaxValue).Sum(v => v.MbCost - v.Vendor.Price * v.Item.Qty);
+        int trips = running ? 0 : plan.Deposits.Count + buyer.VendorTrips(plan.Vendor);
         KpiRow(
             (FontAwesomeIcon.Boxes, Theme.Info, Loc.T("Itens"), items.ToString(), plan.Skipped.Count > 0 ? Loc.F("{0} fora do plano", plan.Skipped.Count) : Loc.T("todos no plano"), null),
             (FontAwesomeIcon.Globe, dcs > 1 ? Theme.Warning : Theme.Accent, Loc.T("Servidores"), stops.Count.ToString(), $"{dcs} Data Center(s)", null),
             (FontAwesomeIcon.Store, Theme.Violet, Loc.T("Vendedores NPC"), plan.Vendor.Count.ToString(), saved > 0 ? Loc.F("economia {0}", FmtGil(saved)) : "", null),
             (FontAwesomeIcon.Coins, Theme.Success, Loc.T("Gil estimado"), FmtGil(plan.Cost + plan.VendorCost),
-                running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : plan.Deposits.Count > 0 ? Loc.F("{0} depósito(s)", plan.Deposits.Count) : "", null));
+                running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : trips > 0 ? Loc.F("{0} depósito(s)", trips) : "", null));
 
         if (!ImGui.BeginChild("##stops", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
 
@@ -1096,7 +1097,7 @@ public class MainWindow : Window
         Step.Confirm => Loc.T("Confirmando a compra"),
         Step.Replan => Loc.T("Re-checando o que faltou"),
         Step.Vendor => Loc.T("Comprando de vendedores NPC"),
-        Step.Deposit => Loc.T("Depositando cristais nos retainers"),
+        Step.Deposit => Loc.T("Depositando nos retainers"),
         _ => Loc.T("Executando")
     };
 

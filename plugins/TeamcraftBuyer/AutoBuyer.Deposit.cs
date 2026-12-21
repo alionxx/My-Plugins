@@ -14,7 +14,7 @@ public unsafe partial class AutoBuyer
 
     void StartDeposit(uint trigger, int have)
     {
-        dTrigger = trigger; dTriggerHave = have;
+        dVendor = false; dTrigger = trigger; dTriggerHave = have;
         dIds = Progress.Keys.Where(CrystalTracker.IsCrystal).ToHashSet();
         CloseMb();
         ri = 0; dTries = 0; ds = DSub.Start; State = Step.Deposit;
@@ -44,7 +44,7 @@ public unsafe partial class AutoBuyer
         return (-1, 0);
     }
 
-    bool NothingLeftToDeposit => dIds.All(id => crystals.LiveInventory(id) == 0);
+    bool NothingLeftToDeposit => dIds.All(id => (dVendor ? BagCount(id) : crystals.LiveInventory(id)) == 0);
 
     void DepositTick(DateTime now)
     {
@@ -97,7 +97,7 @@ public unsafe partial class AutoBuyer
                 var rm = RetainerManager.Instance();
                 int count = rm == null ? 0 : (int)rm->GetRetainerCount();
                 if (NothingLeftToDeposit || ri >= count) { ds = DSub.Finish; break; }
-                CurrentLabel = Loc.F("Depositando cristais: retainer {0}/{1}", ri + 1, count);
+                CurrentLabel = Loc.F("Depositando: retainer {0}/{1}", ri + 1, count);
                 dFull.Clear();
                 Game.Fire(list, true, 2, ri);
                 dT0 = now; ds = DSub.WaitMenu; wait = now.AddSeconds(1); break;
@@ -123,7 +123,7 @@ public unsafe partial class AutoBuyer
             case DSub.WaitInv:
                 if (RetainerInventoryAddon() != null)
                 {
-                    var c = InventoryManager.Instance()->GetInventoryContainer(InventoryType.RetainerCrystals);
+                    var c = InventoryManager.Instance()->GetInventoryContainer(dVendor ? InventoryType.RetainerPage1 : InventoryType.RetainerCrystals);
                     if (c != null && c->IsLoaded) { ds = DSub.Move; wait = Ms(0.6, BuyDelay); break; }
                 }
                 if (now - dT0 > TimeSpan.FromSeconds(12)) { DepositFail(Loc.T("o inventário do retainer não abriu")); return; }
@@ -131,6 +131,12 @@ public unsafe partial class AutoBuyer
 
             case DSub.Move:
             {
+                if (dVendor)
+                {
+                    if (MoveBagStack(now)) { ds = DSub.WaitMove; wait = now.AddSeconds(0.5); }
+                    else { ds = DSub.CloseInv; wait = Ms(0.5, SearchDelay); }
+                    break;
+                }
                 foreach (var id in dIds)
                 {
                     if (dFull.Contains(id)) continue;
@@ -153,10 +159,11 @@ public unsafe partial class AutoBuyer
 
             case DSub.WaitMove:
             {
-                var (_, qty) = SlotOf(InventoryType.Crystals, dMoving);
+                int qty = dVendor ? BagCount(dMoving) : SlotOf(InventoryType.Crystals, dMoving).Qty;
                 if (qty < dBefore)
                 {
-                    Plugin.Chat.Print(Loc.F("[TCBuy] Depositados {0}x {1}.", (dBefore - qty).ToString("N0"), CrystalTracker.NameOf(dMoving)));
+                    dMoved++;
+                    if (!dVendor) Plugin.Chat.Print(Loc.F("[TCBuy] Depositados {0}x {1}.", (dBefore - qty).ToString("N0"), CrystalTracker.NameOf(dMoving)));
                     ds = DSub.Move; wait = Ms(0.4, BuyDelay); break;
                 }
                 if (now - dT0 > TimeSpan.FromSeconds(5)) { dFull.Add(dMoving); ds = DSub.Move; break; }
@@ -191,10 +198,11 @@ public unsafe partial class AutoBuyer
             {
                 var list = Game.ReadyAddon("RetainerList");
                 if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
+                if (dVendor) { VendorDepositDone(now); break; }
                 int have = crystals.LiveInventory(dTrigger);
                 if (have >= dTriggerHave && dTriggerHave > 0 && !DryRun)
                 { DepositFail(Loc.F("os retainers não têm espaço para {0}", CrystalTracker.NameOf(dTrigger))); return; }
-                Deposits++;
+                Deposits++; crystalDeposits++;
                 Plugin.Chat.Print(Loc.T("[TCBuy] Depósito concluído. Voltando à rota."));
                 CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
                 State = route.Count > 0 && w < route.Count ? Step.Travel : Step.Idle;
