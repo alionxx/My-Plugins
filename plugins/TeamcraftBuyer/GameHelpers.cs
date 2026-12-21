@@ -135,6 +135,7 @@ public static unsafe class Game
         catch { return fallback; }
     }
 
+    public static bool LifestreamBusyOr(bool fallback) => Ipc<bool>("Lifestream.IsBusy", s => s.InvokeFunc(), fallback);
     public static bool LifestreamBusy => Ipc<bool>("Lifestream.IsBusy", s => s.InvokeFunc(), false);
     public static bool NavReady => Ipc<bool>("vnavmesh.Nav.IsReady", s => s.InvokeFunc(), true);
     public static bool NavRunning =>

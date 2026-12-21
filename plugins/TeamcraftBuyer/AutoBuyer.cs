@@ -178,6 +178,7 @@ public unsafe partial class AutoBuyer : IDisposable
         Plugin.Mb.ItemPurchased += OnPurchased;
         Plugin.Mb.OfferingsReceived += OnOfferings;
         Plugin.Fw.Update += Tick;
+        Plugin.Chat.ChatMessage += OnChat;
     }
 
     void OnSearchOpen(AddonEvent t, AddonArgs a) => searchAddon = (AtkUnitBase*)a.Addon.Address;
@@ -264,6 +265,7 @@ public unsafe partial class AutoBuyer : IDisposable
         crystalDepositsPlanned = plan.Deposits.Count;
         PlannedDeposits = crystalDepositsPlanned + (DryRun ? 0 : VendorTrips(plan.Vendor));
         Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear();
+        BlockedWorlds.Clear(); blockReplan = false;
         foreach (var n in needs.GroupBy(x => x.Id))
             Progress[n.Key] = new Prog
             {
@@ -496,11 +498,16 @@ public unsafe partial class AutoBuyer : IDisposable
                 // ainda no mundo de origem: NAO interage com o balcao de la; so reenvia o comando se nada acontecer
                 if (sentTravel && !departed)
                 {
-                    if (now - cmdSentAt > TimeSpan.FromSeconds(90))
+                    if (CheckTravelDialog()) break;
+                    // o Lifestream desistiu (parado ha 20s sem sair do mundo) ou nada aconteceu em 90s: a tentativa falhou
+                    if (Game.LifestreamBusyOr(true)) idleSince = default;
+                    else if (idleSince == default) idleSince = now;
+                    bool gaveUp = idleSince != default && now - idleSince > TimeSpan.FromSeconds(20) && now - cmdSentAt > TimeSpan.FromSeconds(20);
+                    if (gaveUp || now - cmdSentAt > TimeSpan.FromSeconds(90))
                     {
-                        if (travelCmdCount >= 3)
-                        { Plugin.Chat.PrintError(Loc.F("[TCBuy] A viagem para {0} não começou depois de 3 tentativas. Parando.", target)); Stop(); break; }
-                        Trip($"viagem nao comecou; reenviando /li {target} mb ({travelCmdCount + 1}/3).");
+                        idleSince = default;
+                        if (travelCmdCount >= 2) { BlockWorld(target, Loc.T("a viagem não começou depois de 2 tentativas")); break; }
+                        Trip($"viagem nao comecou; reenviando /li {target} mb ({travelCmdCount + 1}/2).");
                         cmd($"/li {target} mb"); cmdSentAt = lastCmd = now; travelCmdCount++;
                     }
                     wait = Ms(1); break;
@@ -675,21 +682,22 @@ public unsafe partial class AutoBuyer : IDisposable
         {
             var left = Progress.Values.Where(p => !p.Vendor && p.Bought < p.Need).ToList();
             if (left.Count == 0) { Finish(Loc.T("Compra concluída.")); return; }
-            replans++;
+            if (!blockReplan) replans++;
             foreach (var p in left) p.Skipped = false;      // re-checa inclusive o que foi pulado
             var needs = left.Select(p => new Need(p.Id, p.Name, p.Need - p.Bought)).ToList();
             var extraLeft = left.ToDictionary(p => p.Id, p => Math.Max(0, MaxOverspend - p.Extra));
             var curWorld = knownWorld != "" ? knownWorld : (CurrentWorld() ?? HomeWorld);
+            var avoid = BlockedWorlds.ToHashSet();
             var scope = Scope; var hdc = HomeDc; var cross = Cross; var wp = WorldPenalty; var dp = DcPenalty;
             CurrentLabel = Loc.T("Re-checando o que faltou no Universalis");
             Plugin.Chat.Print(Loc.F("[TCBuy] Re-checando no Universalis ({0}/{1}): {2}", replans, MaxReplans, string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))));
-            replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft));
+            replanTask = Task.Run(() => Replanner.RunAsync(scope, needs, hdc, curWorld, cross, wp, dp, extraLeft, avoid));
             wait = now.AddSeconds(1); return;
         }
         if (!replanTask.IsCompleted) { wait = now.AddSeconds(1); return; }
-        if (replanTask.IsFaulted) { Finish(Loc.T("Erro ao re-checar: ") + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
+        if (replanTask.IsFaulted) { blockReplan = false; Finish(Loc.T("Erro ao re-checar: ") + replanTask.Exception?.GetBaseException().Message); replanTask = null; return; }
 
-        var np = replanTask.Result; replanTask = null;
+        var np = replanTask.Result; replanTask = null; blockReplan = false;
         foreach (var s in np.Skipped)
             if (Progress.TryGetValue(s.Item.Id, out var pr))
             {
@@ -771,7 +779,7 @@ public unsafe partial class AutoBuyer : IDisposable
 
     public void Dispose()
     {
-        Plugin.Fw.Update -= Tick; Plugin.Mb.ItemPurchased -= OnPurchased; Plugin.Mb.OfferingsReceived -= OnOfferings;
+        Plugin.Fw.Update -= Tick; Plugin.Chat.ChatMessage -= OnChat; Plugin.Mb.ItemPurchased -= OnPurchased; Plugin.Mb.OfferingsReceived -= OnOfferings;
         fireHook?.Dispose();
         Plugin.Life.UnregisterListener(OnSearchOpen, OnSearchClose, OnResultOpen, OnResultClose, OnYesNo, OnYesNoClose, OnNumeric);
     }
