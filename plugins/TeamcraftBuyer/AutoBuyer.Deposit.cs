@@ -1,4 +1,5 @@
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
@@ -6,11 +7,12 @@ namespace TeamcraftBuyer;
 // "Entrust or withdraw items" e enche cada um até o limite (responde a janela de quantidade); o resto vai para o próximo.
 public unsafe partial class AutoBuyer
 {
-    enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, CloseInv, Quit, Finish }
+    enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, Context, WaitContext, CloseInv, Quit, Finish }
 
     DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;   // ri = posição na fila de retainers (dQueue)
-    List<int>? dQueue;
-    int dAmount;                                // quanto mover agora (o que cabe no retainer); vai na janela de quantidade                          // ordem dos retainers a abrir (posições na lista do sino)
+    List<int>? dQueue;                          // ordem dos retainers a abrir (posições na lista do sino)
+    int dAmount;                                // quanto mover agora (o que cabe no retainer); vai na janela de quantidade
+    int dSrc, dOwner;                           // slot do cristal no inventário; qual janela tenta abrir o menu (0, 1)
     DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
     HashSet<uint> dIds = new();
 
@@ -33,6 +35,24 @@ public unsafe partial class AutoBuyer
 
     static AtkUnitBase* RetainerInventoryAddon() =>
         Game.ReadyAddon("InventoryRetainerLarge") is var a && a != null ? a : Game.ReadyAddon("InventoryRetainer");
+
+    static AtkUnitBase* PlayerInventoryAddon()
+    {
+        foreach (var name in new[] { "InventoryExpansion", "InventoryLarge", "Inventory" })
+        {
+            var a = Game.ReadyAddon(name);
+            if (a != null) return a;
+        }
+        return null;
+    }
+
+    // Opções do menu do clique direito: AtkValues[0] = quantidade; os textos começam em AtkValues[7].
+    static List<string> ContextEntries(AtkUnitBase* menu)
+    {
+        var all = Game.Strings(menu);
+        int count = menu->AtkValuesCount > 0 ? (int)menu->AtkValues[0].UInt : 0;
+        return all.Skip(7).Take(Math.Max(0, count)).ToList();
+    }
 
     static (int Slot, int Qty) SlotOf(InventoryType type, uint id)
     {
@@ -182,7 +202,12 @@ public unsafe partial class AutoBuyer
                         Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", Math.Min(qty, CrystalCap - ret).ToString("N0"), CrystalTracker.NameOf(id)));
                         dFull.Add(id); continue;
                     }
-                    dMoving = id; dBefore = qty; dAmount = Math.Min(qty, CrystalCap - ret);
+                    dMoving = id; dBefore = qty; dAmount = Math.Min(qty, CrystalCap - ret); dSrc = src;
+                    if (dAmount < qty)
+                    {   // só cabe parte: mover direto tenta a pilha inteira e o jogo recusa ("Insufficient inventory space").
+                        // Vai pelo menu do clique direito, que pergunta a quantidade.
+                        dOwner = 0; ds = DSub.Context; return;
+                    }
                     InventoryManager.Instance()->MoveItemSlot(InventoryType.Crystals, (ushort)src, InventoryType.RetainerCrystals, (ushort)dst, true);
                     dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); return;
                 }
@@ -194,6 +219,8 @@ public unsafe partial class AutoBuyer
                 // "Select amount to deposit": preenche com o que cabe no retainer e confirma
                 var amount = Game.ReadyAddon("InputNumeric");
                 if (amount != null) { Game.Fire(amount, true, dAmount); wait = now.AddSeconds(0.6); break; }
+                var stray = Game.ReadyAddon("ContextMenu");
+                if (stray != null && now - dT0 > TimeSpan.FromSeconds(1.5)) stray->Close(true);
                 int qty = dVendor ? BagCount(dMoving) : SlotOf(InventoryType.Crystals, dMoving).Qty;
                 if (qty < dBefore)
                 {
@@ -203,6 +230,41 @@ public unsafe partial class AutoBuyer
                 }
                 if (now - dT0 > TimeSpan.FromSeconds(5)) { dFull.Add(dMoving); ds = DSub.Move; break; }
                 wait = now.AddSeconds(0.3); break;
+            }
+
+            case DSub.Context:
+            {
+                // menu do clique direito no cristal; o dono do menu pode ser a janela do inventário ou a do retainer
+                var owner = dOwner == 0 ? PlayerInventoryAddon() : RetainerInventoryAddon();
+                if (owner == null && dOwner == 0) { dOwner = 1; break; }
+                if (owner == null) { dFull.Add(dMoving); ds = DSub.Move; break; }
+                AgentInventoryContext.Instance()->OpenForItemSlot(InventoryType.Crystals, dSrc, 0, owner->Id);
+                dT0 = now; ds = DSub.WaitContext; wait = now.AddSeconds(0.4); break;
+            }
+
+            case DSub.WaitContext:
+            {
+                var menu = Game.ReadyAddon("ContextMenu");
+                if (menu == null)
+                {
+                    if (now - dT0 < TimeSpan.FromSeconds(2)) { wait = now.AddSeconds(0.2); break; }
+                    if (dOwner++ == 0) { ds = DSub.Context; break; }
+                    Plugin.Chat.PrintError(Loc.F("[TCBuy] O menu do {0} não abriu; tentando o próximo retainer.", CrystalTracker.NameOf(dMoving)));
+                    dFull.Add(dMoving); ds = DSub.Move; break;
+                }
+                var entries = ContextEntries(menu);
+                int idx = entries.FindIndex(e => e.Contains("Entrust", StringComparison.OrdinalIgnoreCase) && e.Contains("Quantity", StringComparison.OrdinalIgnoreCase));
+                if (idx < 0) idx = entries.FindIndex(e => e.Contains("Entrust", StringComparison.OrdinalIgnoreCase));
+                if (idx < 0)
+                {
+                    menu->Close(true);
+                    if (dOwner++ == 0) { ds = DSub.Context; wait = now.AddSeconds(0.4); break; }
+                    Plugin.Chat.PrintError(Loc.F("[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}.", CrystalTracker.NameOf(dMoving), string.Join(" | ", entries)));
+                    dFull.Add(dMoving); ds = DSub.Move; break;
+                }
+                Game.Fire(menu, true, 0, idx, 0, 0, 0);
+                // a janela "Select amount to deposit" é respondida em WaitMove com dAmount
+                dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); break;
             }
 
             case DSub.CloseInv:
