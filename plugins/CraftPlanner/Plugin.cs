@@ -34,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Loc.SetLanguage(Configuration.Language);
         if (Configuration.Lists.Count == 0)
             Configuration.Lists.Add(new CraftList { Name = "Minha lista" });
 
@@ -57,14 +58,14 @@ public sealed class Plugin : IDalamudPlugin
 
         PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMain;
-        PluginInterface.UiBuilder.OpenConfigUi += ToggleMain;
+        PluginInterface.UiBuilder.OpenConfigUi += MainWindow.OpenSettings;
     }
 
     public void Dispose()
     {
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMain;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleMain;
+        PluginInterface.UiBuilder.OpenConfigUi -= MainWindow.OpenSettings;
 
         foreach (var cmd in Commands)
             CommandManager.RemoveHandler(cmd);

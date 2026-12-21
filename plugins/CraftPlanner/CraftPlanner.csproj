@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
     <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
-    <Version>3.0.0.1</Version>
+    <Version>3.0.1.0</Version>
     <Name>Craft Planner</Name>
     <Punchline>Listas de craft estilo Teamcraft com checagem de inventário e retainers.</Punchline>
     <Description>Adicione os produtos finais (receitas ou projetos do workshop da FC) e veja todos os materiais, intermediários e cristais necessários, quanto você já tem (inventário, armoury, saddlebag, baú da FC e retainers) e quanto falta. Comandos: /cplan ou /craftplanner.</Description>

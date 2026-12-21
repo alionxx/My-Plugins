@@ -76,7 +76,7 @@ internal static class Widgets
     // ---------- Botões ----------
 
     public static bool Button(string id, FontAwesomeIcon? icon, string? label, ButtonKind kind = ButtonKind.Secondary,
-                              float width = 0, string? tooltip = null, bool disabled = false)
+                              float width = 0, string? tooltip = null, bool disabled = false, FontAwesomeIcon? trailing = null)
     {
         var (bg, hover, active, fg) = kind switch
         {
@@ -98,7 +98,8 @@ internal static class Widgets
         var gap = icon != null && !string.IsNullOrEmpty(label) ? 7 * S : 0;
         var pad = ImGui.GetStyle().FramePadding;
         var h = ImGui.GetFrameHeight();
-        var content = iconSize.X + gap + labelSize.X;
+        var trailSize = trailing is { } tr ? IconSize(tr) : Vector2.Zero;
+        var content = iconSize.X + gap + labelSize.X + (trailing != null ? 7 * S + trailSize.X : 0);
         var w = width > 0 ? width : MathF.Max(h, content + pad.X * 2.2f);
 
         ImGui.PushStyleColor(ImGuiCol.Button, bg);
@@ -117,6 +118,8 @@ internal static class Widgets
         }
         if (!string.IsNullOrEmpty(label))
             dl.AddText(new Vector2(x, min.Y + (h - labelSize.Y) / 2), fg.U32(), label);
+        if (trailing is { } t)
+            DrawIcon(dl, new Vector2(x + labelSize.X + 7 * S, min.Y + (h - trailSize.Y) / 2), t, fg);
 
         if (tooltip != null && ImGui.IsItemHovered())
             Tooltip(tooltip);
@@ -124,12 +127,13 @@ internal static class Widgets
         return clicked && !disabled;
     }
 
-    public static float ButtonWidth(FontAwesomeIcon? icon, string? label)
+    public static float ButtonWidth(FontAwesomeIcon? icon, string? label, FontAwesomeIcon? trailing = null)
     {
         var iconSize = icon is { } ic ? IconSize(ic) : Vector2.Zero;
         var labelSize = string.IsNullOrEmpty(label) ? Vector2.Zero : ImGui.CalcTextSize(label);
         var gap = icon != null && !string.IsNullOrEmpty(label) ? 7 * S : 0;
-        return MathF.Max(ImGui.GetFrameHeight(), iconSize.X + gap + labelSize.X + ImGui.GetStyle().FramePadding.X * 2.2f);
+        var trail = trailing is { } t ? 7 * S + IconSize(t).X : 0;
+        return MathF.Max(ImGui.GetFrameHeight(), iconSize.X + gap + labelSize.X + trail + ImGui.GetStyle().FramePadding.X * 2.2f);
     }
 
     // ---------- Pills, barras, toggle ----------
@@ -148,6 +152,10 @@ internal static class Widgets
         DrawPill(ImGui.GetWindowDrawList(), pos, text, color, icon);
         ImGui.Dummy(PillSize(text, icon));
     }
+
+    /// <summary>Encurta o texto de uma etiqueta para ela caber na largura.</summary>
+    public static string PillFit(string text, float maxWidth, FontAwesomeIcon? icon = null) =>
+        Ellipsize(text, maxWidth - PillSize(string.Empty, icon).X);
 
     public static Vector2 DrawPill(ImDrawListPtr dl, Vector2 pos, string text, Vector4 color, FontAwesomeIcon? icon = null)
     {
@@ -264,30 +272,91 @@ internal static class Widgets
         ImGui.PopStyleVar();
     }
 
-    /// <summary>Estado vazio centralizado com ícone grande, título e texto.</summary>
-    public static void EmptyState(FontAwesomeIcon icon, string title, string text, Plugin plugin, float height = 0)
+    /// <summary>
+    /// Estado vazio centralizado: ícone grande, título, texto (quebra em linhas) e botão opcional, um embaixo do outro.
+    /// Sem altura para tudo, o ícone some. Retorna true se o botão foi clicado.
+    /// </summary>
+    public static bool EmptyState(FontAwesomeIcon icon, string title, string text, Plugin plugin, string? button = null)
     {
         var avail = ImGui.GetContentRegionAvail();
-        var h = height > 0 ? height : avail.Y;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
+        var maxW = MathF.Max(80 * S, avail.X - 16 * S);
 
-        var center = start + new Vector2(avail.X / 2, h / 2 - 40 * S);
-        dl.AddCircleFilled(center, 34 * S, Theme.Accent.Alpha(0.10f).U32());
-        dl.AddCircleFilled(center, 24 * S, Theme.Accent.Alpha(0.16f).U32());
-        DrawIconCentered(dl, center, icon, Theme.Accent);
-
-        Vector2 ts;
+        List<string> titleLines;
+        float titleH;
         using (plugin.Fonts.Title.Push())
         {
-            ts = ImGui.CalcTextSize(title);
-            dl.AddText(new Vector2(start.X + (avail.X - ts.X) / 2, center.Y + 46 * S), Theme.Text.U32(), title);
+            titleLines = WrapLines(title, maxW);
+            titleH = ImGui.GetTextLineHeight();
+        }
+        var lines = WrapLines(text, maxW);
+        var lineH = ImGui.GetTextLineHeight() + 3 * S;
+
+        var circle = 68 * S + 12 * S;
+        var block = circle + titleLines.Count * titleH + 6 * S + lines.Count * lineH
+                    + (button != null ? 12 * S + ImGui.GetFrameHeight() : 0);
+        var showIcon = block <= avail.Y;
+        if (!showIcon)
+            block -= circle;
+
+        var cx = start.X + avail.X / 2;
+        var y = start.Y + MathF.Max(0, (avail.Y - block) / 2);
+        if (showIcon)
+        {
+            var center = new Vector2(cx, y + 34 * S);
+            dl.AddCircleFilled(center, 34 * S, Theme.Accent.Alpha(0.10f).U32());
+            dl.AddCircleFilled(center, 24 * S, Theme.Accent.Alpha(0.16f).U32());
+            DrawIconCentered(dl, center, icon, Theme.Accent);
+            y += circle;
         }
 
-        var bs = ImGui.CalcTextSize(text);
-        dl.AddText(new Vector2(start.X + (avail.X - bs.X) / 2, center.Y + 52 * S + ts.Y), Theme.TextDim.U32(), text);
+        using (plugin.Fonts.Title.Push())
+        {
+            foreach (var l in titleLines)
+            {
+                dl.AddText(new Vector2(cx - ImGui.CalcTextSize(l).X / 2, y), Theme.Text.U32(), l);
+                y += titleH;
+            }
+        }
+        y += 6 * S;
+        foreach (var l in lines)
+        {
+            dl.AddText(new Vector2(cx - ImGui.CalcTextSize(l).X / 2, y), Theme.TextDim.U32(), l);
+            y += lineH;
+        }
 
-        ImGui.Dummy(new Vector2(avail.X, h));
+        var clicked = false;
+        if (button != null)
+        {
+            var bw = ButtonWidth(FontAwesomeIcon.Plus, button);
+            ImGui.SetCursorScreenPos(new Vector2(cx - bw / 2, y + 12 * S));
+            clicked = Button("emptyAction", FontAwesomeIcon.Plus, button, ButtonKind.Primary, bw);
+        }
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(avail.X, MathF.Max(avail.Y, block)));
+        return clicked;
+    }
+
+    /// <summary>Quebra o texto em linhas que cabem na largura, usando a fonte atual.</summary>
+    private static List<string> WrapLines(string text, float maxWidth)
+    {
+        var lines = new List<string>();
+        var line = string.Empty;
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var next = line.Length == 0 ? word : $"{line} {word}";
+            if (line.Length > 0 && ImGui.CalcTextSize(next).X > maxWidth)
+            {
+                lines.Add(line);
+                next = word;
+            }
+            line = next;
+        }
+        if (line.Length > 0)
+            lines.Add(line);
+        return lines;
     }
 
     /// <summary>Barra de abas segmentada. Retorna true se a seleção mudou.</summary>
@@ -457,6 +526,8 @@ internal static class Widgets
         if (ImGui.CalcTextSize(text).X <= maxWidth)
             return text;
         const string dots = "…";
+        if (ImGui.CalcTextSize(dots).X > maxWidth)
+            return string.Empty;
         var lo = 0;
         var hi = text.Length;
         while (lo < hi)

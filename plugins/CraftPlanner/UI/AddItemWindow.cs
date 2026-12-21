@@ -41,7 +41,12 @@ public sealed class AddItemWindow : Window, IDisposable
 
     private IDisposable? bodyFont;
 
-    public override void PreDraw() => bodyFont = plugin.PushStyle();
+    public override void PreDraw()
+    {
+        // o título segue o idioma; a parte depois de ### é o ID da janela e não pode mudar
+        WindowName = $"{Loc.T("Adicionar itens")}###CraftPlannerAdd";
+        bodyFont = plugin.PushStyle();
+    }
 
     public override void PostDraw()
     {
@@ -54,7 +59,8 @@ public sealed class AddItemWindow : Window, IDisposable
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
         var pad = new Vector2(22, 18) * S;
-        ImGui.SetCursorPos(pad);
+        // o cursor inicial já fica abaixo da barra de título; a margem conta a partir dele
+        ImGui.SetCursorPos(ImGui.GetCursorPos() + pad);
         if (ImGui.BeginChild("##addInner", ImGui.GetContentRegionAvail() - pad, false, ImGuiWindowFlags.NoScrollbar))
             DrawInner();
         ImGui.EndChild();
@@ -70,8 +76,13 @@ public sealed class AddItemWindow : Window, IDisposable
         Widgets.FontText(plugin.Fonts.Title, Loc.T("Adicionar itens"), Theme.Text);
         ImGui.SameLine();
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 3 * S);
-        Widgets.Pill(list.Name, Theme.Accent, FontAwesomeIcon.ListUl);
-        Widgets.Muted(Loc.T("Busque o produto final: receitas de qualquer job ou projetos do workshop da FC."));
+        var listName = Loc.ListName(list.Name);
+        Widgets.Pill(Widgets.PillFit(listName, ImGui.GetContentRegionAvail().X, FontAwesomeIcon.ListUl), Theme.Accent, FontAwesomeIcon.ListUl);
+        if (ImGui.IsItemHovered())
+            Widgets.Tooltip(listName);
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextColored(Theme.TextMute, Loc.T("Busque o produto final: receitas de qualquer job ou projetos do workshop da FC."));
+        ImGui.PopTextWrapPos();
         ImGui.Dummy(new Vector2(0, 4 * S));
 
         // busca
@@ -149,7 +160,8 @@ public sealed class AddItemWindow : Window, IDisposable
         ImGui.Dummy(new Vector2(0, 2 * S));
 
         // resultados
-        if (!ImGui.BeginChild("##results", ImGui.GetContentRegionAvail(), false))
+        var area = ImGui.GetContentRegionAvail();
+        if (!ImGui.BeginChild("##results", new Vector2(area.X, MathF.Max(90 * S, area.Y)), false))
         {
             ImGui.EndChild();
             return;
@@ -222,7 +234,7 @@ public sealed class AddItemWindow : Window, IDisposable
         var sy = pos.Y + 29 * S;
         if (e.Kind == EntryKind.Workshop)
         {
-            var sz = Widgets.DrawPill(dl, new Vector2(tx, sy - 1 * S), Loc.T("Workshop da FC"), Theme.Accent, FontAwesomeIcon.Ship);
+            var sz = Widgets.DrawPill(dl, new Vector2(tx, sy - 1 * S), Widgets.PillFit(Loc.T("Workshop da FC"), tw, FontAwesomeIcon.Ship), Theme.Accent, FontAwesomeIcon.Ship);
             var cat = data.Category(e.ItemId).Name;
             dl.AddText(new Vector2(tx + sz.X + 8 * S, sy), Theme.TextMute.U32(), Widgets.Ellipsize(cat, tw - sz.X - 8 * S));
         }
@@ -293,7 +305,7 @@ public sealed class AddItemWindow : Window, IDisposable
         Plugin.Notifications.AddNotification(new Notification
         {
             Title = Loc.T("Adicionado à lista"),
-            Content = $"{quantity}x {entry.Name}  →  {list.Name}",
+            Content = $"{quantity}x {entry.Name}  →  {Loc.ListName(list.Name)}",
             Type = NotificationType.Success,
         });
     }

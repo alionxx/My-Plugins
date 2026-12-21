@@ -30,13 +30,28 @@ public static class Loc
         return T(label);
     }
 
+    /// <summary>
+    /// Nome de lista para mostrar. Os nomes automáticos ("Minha lista", "Lista 2") seguem o idioma;
+    /// os que o usuário digitou ficam como estão.
+    /// </summary>
+    public static string ListName(string name)
+    {
+        if (Portuguese)
+            return name;
+        if (name == "Minha lista")
+            return "My list";
+        return name.StartsWith("Lista ", StringComparison.Ordinal) && int.TryParse(name["Lista ".Length..], out var n)
+            ? $"List {n}"
+            : name;
+    }
+
     private static readonly Dictionary<string, string> En = new()
     {
         ["  ·  tudo em mãos"] = "  ·  all in hand",
         [" (cópia)"] = " (copy)",
         ["1 produto"] = "1 product",
         ["Abre o Craft Planner."] = "Opens Craft Planner.",
-        ["Abrir fontes de inventário e opções"] = "Open inventory sources and options",
+        ["Clique para ver o inventário"] = "Click to view the inventory",
         ["Abrir no caderno de receitas"] = "Open in recipe book",
         ["Adicionado à lista"] = "Added to the list",
         ["Adicionado"] = "Added",
@@ -100,7 +115,7 @@ public static class Loc
         ["Grafite"] = "Graphite",
         ["Grande"] = "Large",
         ["Intermediários"] = "Intermediates",
-        ["Inventário e opções"] = "Inventory & options",
+
         ["Inventário"] = "Inventory",
         ["Itens intermediários (lingotes, tábuas, rebites...) aparecem aqui."] = "Intermediate items (ingots, lumber, rivets...) appear here.",
         ["Laranja"] = "Orange",
@@ -111,7 +126,7 @@ public static class Loc
         ["Meia-noite"] = "Midnight",
         ["Muda na hora e fica salvo."] = "Changes instantly and is saved.",
         ["Nada encontrado"] = "Nothing found",
-        ["Nada para craftar no caminho"] = "Nothing to craft on the way",
+        ["Nada para craftar no caminho"] = "No intermediates to craft",
         ["Nenhum cristal faltando."] = "No crystals missing.",
         ["Nenhum cristal"] = "No crystals",
         ["Nenhum intermediário para craftar."] = "No intermediates to craft.",
@@ -125,7 +140,7 @@ public static class Loc
         ["Nova lista"] = "New list",
         ["Não encontrado em nenhuma fonte rastreada."] = "Not found in any tracked source.",
         ["Não encontrado no inventário nem nos retainers"] = "Not found in inventory or retainers",
-        ["nenhum tipo"] = "no type",
+        ["nada faltando"] = "nothing missing",
         ["Onde o plugin procura seus itens."] = "Where the plugin looks for your items.",
         ["Opacidade da janela"] = "Window opacity",
         ["Opcional: copia os produtos finais que faltam, para o campo de itens finais (Final Items) da mesma importação."] = "Optional: copies the missing final products, for the Final Items field of the same import.",
@@ -155,7 +170,7 @@ public static class Loc
         ["Saddlebag do chocobo"] = "Chocobo saddlebag",
         ["Se você já tem os lingotes, o plugin não pede o minério deles."] = "If you already have the ingots, the plugin won't ask for their ore.",
         ["Shift + clique muda de 10 em 10"] = "Shift + click changes by 10",
-        ["Somar todos os personagens"] = "Sum all characters",
+        ["Somar todos os personagens"] = "Include all characters",
         ["Sínteses intermediárias"] = "Intermediate crafts",
         ["Só cristais"] = "Only crystals",
         ["Só ícones"] = "Icons only",
@@ -175,7 +190,7 @@ public static class Loc
         ["Vermelho"] = "Red",
         ["Vinho"] = "Wine",
         ["Vira só ícones quando a janela fica estreita."] = "Becomes icons only when the window is narrow.",
-        ["Workshop da FC"] = "Free Company workshop",
+        ["Workshop da FC"] = "FC workshop",
         ["Útil para o workshop: materiais guardados no baú da FC."] = "Useful for the workshop: materials stored in the FC chest.",
         ["Baú da FC"] = "FC chest",
         ["Saddlebag"] = "Saddlebag",
@@ -184,7 +199,8 @@ public static class Loc
         ["cristais faltantes"] = "missing crystals",
         ["cristais (quantidade total)"] = "crystals (total quantity)",
         ["intermediários para o Artisan"] = "intermediates for Artisan",
-        ["nada no caminho"] = "nothing on the way",
+        ["nada para craftar"] = "nothing to craft",
+        ["Outros"] = "Other",
         ["faltando"] = "missing",
         ["do total"] = "of total",
         ["materiais por unidade"] = "materials per unit",
@@ -192,6 +208,7 @@ public static class Loc
         ["Idioma"] = "Language",
         ["Configurações"] = "Settings",
         ["Tudo é salvo automaticamente."] = "Everything is saved automatically.",
-        ["Personagens e fontes lidas do jogo. Abra retainers, saddlebag e baú no jogo para atualizar."] = "Characters and sources read from the game. Open retainers, saddlebag and chest in game to refresh them.",        ["Limites e aparência"] = "Limits and appearance",
+        ["Personagens e fontes lidas do jogo. Abra retainers, saddlebag e baú no jogo para atualizar."] = "Characters and sources read from the game. Open retainers, saddlebag and chest in game to refresh them.",
+        ["Fontes, idioma e aparência"] = "Sources, language, look",
     };
 }

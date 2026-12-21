@@ -115,7 +115,7 @@ internal static class ItemRows
 
         // nome + subtítulo
         var textX = pos.X + 16 * S + iconSize + 14 * S;
-        var textMaxW = barX - textX - 16 * S;
+        var textMaxW = MathF.Min(barX, barX + barW - cs.X) - textX - 16 * S;
         var name = Widgets.Ellipsize(data.ItemName(line.ItemId), textMaxW);
         var nameColor = line.Done && mode == RowMode.Material ? Theme.TextDim : Theme.Rarity(data.ItemRarity(line.ItemId));
         dl.AddText(new Vector2(textX, pos.Y + 10 * S), nameColor.U32(), name);
@@ -187,9 +187,12 @@ internal static class ItemRows
         {
             var showChar = plugin.Configuration.AllCharacters;
             var kinds = plugin.Inventory.SourceKinds();
-            if (ImGui.BeginTable("##loc", 2, ImGuiTableFlags.None))
+            string LocLabel(string source, string character) => showChar ? $"{Loc.Source(source)}  ({character})" : Loc.Source(source);
+            // largura pelo maior nome, senão a dica corta nomes compridos
+            var nameW = 34 * S + locs.Max(l => ImGui.CalcTextSize(LocLabel(l.Source, l.Character)).X);
+            if (ImGui.BeginTable("##loc", 2, ImGuiTableFlags.SizingFixedFit))
             {
-                ImGui.TableSetupColumn("a", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("a", ImGuiTableColumnFlags.WidthFixed, nameW);
                 ImGui.TableSetupColumn("b", ImGuiTableColumnFlags.WidthFixed, 60 * S);
                 foreach (var loc in locs.OrderByDescending(l => l.Quantity))
                 {
@@ -198,7 +201,7 @@ internal static class ItemRows
                     SourceIcon(kinds.GetValueOrDefault(loc.Source, SourceKind.Inventory), out var icon, out var color);
                     Widgets.Icon(icon, color);
                     ImGui.SameLine();
-                    ImGui.TextUnformatted(showChar ? $"{Loc.Source(loc.Source)}  ({loc.Character})" : Loc.Source(loc.Source));
+                    ImGui.TextUnformatted(LocLabel(loc.Source, loc.Character));
                     ImGui.TableNextColumn();
                     var q = loc.Quantity.ToString("N0");
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 60 * S - ImGui.CalcTextSize(q).X);

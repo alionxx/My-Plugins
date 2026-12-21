@@ -93,9 +93,9 @@ public sealed class GameData
         if (categoryCache.TryGetValue(id, out var cat))
             return cat;
 
-        cat = new ItemCategory(0, "Outros", 0, int.MaxValue);
-        if (GetItem(id)?.ItemUICategory.ValueNullable is { } uic && uic.RowId != 0)
-            cat = new ItemCategory(uic.RowId, uic.Name.ExtractText(), uic.Icon, uic.OrderMajor * 256 + uic.OrderMinor);
+        if (GetItem(id)?.ItemUICategory.ValueNullable is not { } uic || uic.RowId == 0)
+            return new ItemCategory(0, Loc.T("Outros"), 0, int.MaxValue);
+        cat = new ItemCategory(uic.RowId, uic.Name.ExtractText(), uic.Icon, uic.OrderMajor * 256 + uic.OrderMinor);
         categoryCache[id] = cat;
         return cat;
     }
