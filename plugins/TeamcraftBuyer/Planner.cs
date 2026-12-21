@@ -71,6 +71,26 @@ public static class Planner
         return result;
     }
 
+    // Compra em NPC: quantas idas ao retainer são necessárias e quantas pilhas são movidas ao todo.
+    // free = espaços vazios; held = espaços já ocupados por itens que serão depositados;
+    // Partial = unidades que ainda cabem em pilhas incompletas do item.
+    public static (int Trips, int Stacks) VendorTrips(int free, int held, IEnumerable<(int Units, int Stack, int Partial)> items)
+    {
+        int cap = free + held, trips = 0, stacks = 0;
+        if (cap <= 0) return (0, 0);
+        foreach (var (units, stack, partial) in items)
+        {
+            int slots = (Math.Max(0, units - partial) + stack - 1) / stack;
+            while (slots > free)
+            {
+                slots -= free; stacks += held + free; trips++;
+                free = cap; held = 0;
+            }
+            free -= slots; held += slots;
+        }
+        return (trips, stacks);
+    }
+
     // Monta a rota. ORDEM: 0) separa o que sai mais barato no vendedor NPC; 1) escolhe ofertas e servidores so pelo CUSTO;
     // 2) so DEPOIS aplica o limite de gasto extra.
     public static PlanResult Build(List<Need> needsIn, Dictionary<uint, List<Listing>> offers,

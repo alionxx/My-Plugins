@@ -101,12 +101,12 @@ public unsafe partial class AutoBuyer : IDisposable
         double moveSame = nMoveSame > 0 ? avgMoveSame : AvgDelay(WorldDelay) + 40;
         double moveDc = nMoveDc > 0 ? avgMoveDc : AvgDelay(WorldDelay) + 140;
         double t = 0;
-        // vendedores que faltam: ~70s cada (teleporte + caminhada + loja)
-        if (State == Step.Vendor) t += Math.Max(0, vendors.Count - vi) * 70;
-        else if (vi < vendors.Count) t += (vendors.Count - vi) * 70;
+        // vendedores que faltam: cada compra, caminhada e ida ao retainer
+        bool inVendors = vi < vendors.Count;
+        t += VendorSeconds();
         for (int s = w; s < route.Count && s >= 0; s++)
         {
-            var stop = route[s]; bool cur = s == w && State != Step.Vendor;
+            var stop = route[s]; bool cur = s == w && !inVendors;
             if (!cur || !stopReached) t += stop.Dc == HomeDc ? moveSame : moveDc;
             var groups = stop.Buys.GroupBy(b => b.Item.Id).ToList();
             for (int k = 0; k < groups.Count; k++)
@@ -122,11 +122,12 @@ public unsafe partial class AutoBuyer : IDisposable
                 t += clicks * cycle;
             }
         }
-        // depositos previstos que ainda faltam: ~3 min cada (ida ao sino + retainers + volta)
-        t += Math.Max(0, PlannedDeposits - Deposits) * 180;
+        // depositos de cristais que ainda faltam: ~3 min cada (ida ao sino + retainers + volta)
+        t += Math.Max(0, crystalDepositsPlanned - crystalDeposits) * 180;
         return TimeSpan.FromSeconds(t);
     }
-    public int PlannedDeposits;
+    public int PlannedDeposits;           // cristais + idas ao retainer da compra em NPC
+    int crystalDepositsPlanned, crystalDeposits;
 
     List<RouteStop> route = new(); List<Goal> goals = new();
     int w, gi, replans;
@@ -259,7 +260,9 @@ public unsafe partial class AutoBuyer : IDisposable
         Kind = kind;
         route = plan.Stops; replans = 0; replanTask = null; Summary = ""; closeTries = 0;
         yesAddon = null; yesAt = default; knownWorld = ""; Paused = PauseRequested = false; pausedTotal = TimeSpan.Zero;
-        resuming = false; Deposits = 0; PlannedDeposits = plan.Deposits.Count;
+        resuming = false; Deposits = crystalDeposits = 0; dVendor = false;
+        crystalDepositsPlanned = plan.Deposits.Count;
+        PlannedDeposits = crystalDepositsPlanned + (DryRun ? 0 : VendorTrips(plan.Vendor));
         Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear();
         foreach (var n in needs.GroupBy(x => x.Id))
             Progress[n.Key] = new Prog
@@ -272,7 +275,7 @@ public unsafe partial class AutoBuyer : IDisposable
         foreach (var s in route) foreach (var b in s.Buys) StopStatus[(s.World, b.Item.Id)] = ItemStatus.Pending;
         vendors = plan.Vendor.OrderBy(v => v.Vendor.Territory).ThenBy(v => v.Vendor.NpcId).ToList();
         foreach (var v in vendors) VendorStatus[v.Item.Id] = ItemStatus.Pending;
-        ClicksTotal = route.Sum(s => s.Buys.Count) + vendors.Sum(v => (v.Item.Qty + 98) / 99); ClicksDone = 0;
+        ClicksTotal = route.Sum(s => s.Buys.Count) + vendors.Sum(v => (v.Item.Qty + BatchOf(v.Item.Id) - 1) / BatchOf(v.Item.Id)); ClicksDone = 0;
         StartedAt = DateTime.UtcNow; moveT0 = DateTime.UtcNow;
         w = 0; vi = 0; wait = default;
         if (route.Count > 0) BeginStop();
@@ -309,8 +312,8 @@ public unsafe partial class AutoBuyer : IDisposable
         if (cw != null && cw != knownWorld) knownWorld = "";
         switch (State)
         {
-            case Step.Vendor: vs = VSub.Start; break;           // refaz o caminho até o vendedor (pula o que ja foi feito)
-            case Step.Deposit: ds = DSub.Start; break;          // volta ao sino
+            case Step.Vendor: vs = VSub.Start; vTries = 0; break;           // refaz o caminho até o vendedor (pula o que ja foi feito)
+            case Step.Deposit: ds = DSub.Start; ri = 0; dTries = 0; break;   // volta ao sino e tenta todos os retainers de novo
             case Step.Replan: break;
             default:
                 resuming = State is Step.Buying or Step.Confirm or Step.Search;

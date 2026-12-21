@@ -19,6 +19,16 @@ public static class Loc
 
     static readonly Dictionary<string, string> En = new()
     {
+        // ---------- depósito de itens de NPC ----------
+        ["Depositando nos retainers"] = "Depositing into retainers",
+        ["Depositando: retainer {0}/{1}"] = "Depositing: retainer {0}/{1}",
+        ["[TCBuy] Vendedor {0} ({1}): {2}. Pulando (não troco pelo Market Board, que sai mais caro)."] = "[TCBuy] Vendor {0} ({1}): {2}. Skipping (not switching to the Market Board, which costs more).",
+        ["[TCBuy] {0}: {1}. Pausado; use Continuar depois de resolver."] = "[TCBuy] {0}: {1}. Paused; use Resume once you have fixed it.",
+        ["[TCBuy] Inventário cheio ({0}: {1}/{2}). Depositando nos retainers e voltando ao vendedor."] = "[TCBuy] Inventory full ({0}: {1}/{2}). Depositing into retainers, then going back to the vendor.",
+        ["[TCBuy] Depósito concluído ({0} pilhas). Voltando ao vendedor {1}."] = "[TCBuy] Deposit done ({0} stacks). Going back to vendor {1}.",
+        ["bolsas e retainers sem espaço; libere espaço para eu continuar comprando no NPC"] = "bags and retainers are full; free some space so I can keep buying from the NPC",
+        ["gil insuficiente"] = "not enough gil",
+        ["a loja não confirmou a compra"] = "the shop did not confirm the purchase",
         // ---------- menu lateral e marca ----------
         ["Lista"] = "List",
         ["Servidor e itens"] = "Server and items",
@@ -204,8 +214,6 @@ public static class Loc
         ["Confirmando a compra"] = "Confirming the purchase",
         ["Re-checando o que faltou"] = "Rechecking what is missing",
         ["Comprando de vendedores NPC"] = "Buying from NPC vendors",
-        ["Depositando cristais nos retainers"] = "Depositing crystals into retainers",
-        ["Depositando cristais: retainer {0}/{1}"] = "Depositing crystals: retainer {0}/{1}",
         ["Itens pulados"] = "Skipped items",
         [" Tempo total: {0}."] = " Total time: {0}.",
 
@@ -323,7 +331,6 @@ public static class Loc
         ["[TCBuy] Depositados {0}x {1}."] = "[TCBuy] Deposited {0}x {1}.",
 
         // ---------- chat: vendedores NPC ----------
-        ["[TCBuy] Vendedor {0} ({1}): {2}. Pulando."] = "[TCBuy] Vendor {0} ({1}): {2}. Skipping.",
         ["[TCBuy][SIMULAÇÃO] compraria {0}x {1} de {2} em {3} por {4} gil cada."] = "[TCBuy][SIMULATION] would buy {0}x {1} from {2} at {3} for {4} gil each.",
         ["[TCBuy] Menu do vendedor: escolhendo '{0}'."] = "[TCBuy] Vendor menu: choosing '{0}'.",
         ["[TCBuy] {0}: {1}/{2} do vendedor, {3} gil."] = "[TCBuy] {0}: {1}/{2} from vendor, {3} gil.",
@@ -336,7 +343,6 @@ public static class Loc
         ["NPC não encontrado perto do ponto esperado"] = "NPC not found near the expected spot",
         ["a loja não abriu"] = "the shop did not open",
         ["o item não aparece nesta loja"] = "the item does not appear in this shop",
-        ["a compra não foi confirmada (inventário cheio ou gil insuficiente?)"] = "the purchase was not confirmed (inventory full or not enough gil?)",
         [" Tempo total: {0}."] = " Total time: {0}.",
 
         // ---------- chat: outros ----------

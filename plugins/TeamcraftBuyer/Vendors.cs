@@ -4,7 +4,7 @@ using Lumina.Excel.Sheets;
 namespace TeamcraftBuyer;
 
 // Índice "item -> vendedores NPC que vendem por gil", montado a partir das tabelas do jogo:
-// GilShopItem (o que cada loja vende) -> ENpcBase (que NPC abre a loja) -> Level (onde o NPC fica)
+// GilShopItem (o que cada loja vende) -> ENpcBase (que NPC abre a loja) -> Level e arquivos de mapa (onde o NPC fica)
 // -> Aetheryte (como chegar: aetheryte principal da zona, ou aethernet da cidade).
 public static class Vendors
 {
@@ -81,6 +81,28 @@ public static class Vendors
             if (lv.Type != 8 || !npcShops.ContainsKey(lv.Object.RowId) || pos.ContainsKey(lv.Object.RowId)) continue;
             if (lv.Territory.RowId == 0) continue;
             pos[lv.Object.RowId] = (lv.Territory.RowId, new Vector3(lv.X, lv.Y, lv.Z));
+        }
+
+        // a tabela Level não tem todos (ex.: Soemrwyb, que vende Iron Ore): completa com os arquivos de mapa
+        // das zonas com aetheryte ou aethernet, que são as únicas aonde o plugin sabe chegar
+        var reachable = data.GetExcelSheet<Aetheryte>().Select(a => a.Territory.RowId).Where(t => t != 0).ToHashSet();
+        foreach (var t in data.GetExcelSheet<TerritoryType>())
+        {
+            if (!reachable.Contains(t.RowId)) continue;
+            var bg = t.Bg.ExtractText();
+            int cut = bg.IndexOf("/level/", StringComparison.Ordinal);
+            if (cut < 0) continue;
+            foreach (var file in new[] { "planevent", "planner" })
+            {
+                var path = $"bg/{bg[..cut]}/level/{file}.lgb";
+                try
+                {
+                    if (data.GetFile(path) is not { } f) continue;
+                    foreach (var (id, p) in MapNpcs.Read(f.Data))
+                        if (npcShops.ContainsKey(id)) pos.TryAdd(id, (t.RowId, p));
+                }
+                catch (Exception e) { Plugin.Log.Warning(e, $"TeamcraftBuyer: could not read {path}"); }
+            }
         }
 
         var residents = data.GetExcelSheet<ENpcResident>();

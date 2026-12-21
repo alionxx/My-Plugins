@@ -6,7 +6,7 @@ namespace TeamcraftBuyer;
 // com o vnavmesh, abre a loja e compra em lotes de até 99.
 public unsafe partial class AutoBuyer
 {
-    enum VSub { Start, Teleport, WaitTp, Aethernet, WaitAe, Move, WaitMove, Interact, WaitOpen, Shop, WaitBuy }
+    enum VSub { Start, Teleport, WaitTp, Aethernet, WaitAe, Move, WaitMove, Interact, WaitOpen, Shop, WaitBuy, CloseForDeposit }
 
     List<VendorBuy> vendors = new();
     int vi; VSub vs; DateTime vT0, vLastMove; int vTries, vBefore, vClickQty; System.Numerics.Vector3 vLastPos;
@@ -22,11 +22,17 @@ public unsafe partial class AutoBuyer
     void VendorFail(string why)
     {
         var vb = vendors[vi];
-        Plugin.Chat.PrintError(Loc.F("[TCBuy] Vendedor {0} ({1}): {2}. Pulando.", vb.Vendor.NpcName, vb.Item.Name, why));
+        Plugin.Chat.PrintError(Loc.F("[TCBuy] Vendedor {0} ({1}): {2}. Pulando (não troco pelo Market Board, que sai mais caro).", vb.Vendor.NpcName, vb.Item.Name, why));
         VendorStatus[vb.Item.Id] = ItemStatus.Skipped;
-        // o que não deu para comprar no vendedor volta para o Market Board na re-checagem
-        if (Progress.TryGetValue(vb.Item.Id, out var p)) p.Vendor = false;
+        // continua marcado como item de NPC: o que faltar aparece no resumo final, sem ir para o Market Board
         NextVendor(closeShop: true);
+    }
+
+    // Problema que só o jogador resolve: pausa e, ao continuar, volta ao mesmo vendedor.
+    void VendorPause(string why)
+    {
+        Plugin.Chat.PrintError(Loc.F("[TCBuy] {0}: {1}. Pausado; use Continuar depois de resolver.", vendors[vi].Item.Name, why));
+        Paused = true; PauseRequested = false; pausedAt = DateTime.UtcNow; CurrentLabel = Loc.T("Pausado: ") + why;
     }
 
     void NextVendor(bool closeShop)
@@ -66,6 +72,7 @@ public unsafe partial class AutoBuyer
         switch (vs)
         {
             case VSub.Start:
+                vStartT = now; vLastBuy = default;
                 VendorStatus[vb.Item.Id] = ItemStatus.Buying;
                 CurrentLabel = Loc.F("{0}: indo ao vendedor {1} ({2})", vb.Item.Name, v.NpcName, v.Place);
                 if (DryRun)
@@ -79,16 +86,20 @@ public unsafe partial class AutoBuyer
                 break;
 
             case VSub.Teleport:
-                if (!Game.Teleport(v.AetheryteId)) { VendorFail(Loc.T("o teleporte não começou (aetheryte não desbloqueado ou gil insuficiente?)")); return; }
+                if (!Game.Teleport(v.AetheryteId))
+                {
+                    if (++vTries < 5) { wait = now.AddSeconds(3); break; }
+                    VendorFail(Loc.T("o teleporte não começou (aetheryte não desbloqueado ou gil insuficiente?)")); return;
+                }
                 vT0 = now; vs = VSub.WaitTp; wait = now.AddSeconds(4); break;
 
             case VSub.WaitTp:
             {
                 var expected = v.AethernetId != 0 ? TerritoryOfAetheryte(v.AetheryteId) : v.Territory;
-                if (Game.Territory == expected) { vs = v.AethernetId != 0 ? VSub.Aethernet : VSub.Move; wait = now.AddSeconds(2); break; }
+                if (Game.Territory == expected) { vTries = 0; vs = v.AethernetId != 0 ? VSub.Aethernet : VSub.Move; wait = now.AddSeconds(2); break; }
                 if (now - vT0 > TimeSpan.FromSeconds(40))
                 {
-                    if (++vTries >= 2) { VendorFail(Loc.T("o teleporte não chegou")); return; }
+                    if (++vTries >= 5) { VendorFail(Loc.T("o teleporte não chegou")); return; }
                     vs = VSub.Teleport;
                 }
                 wait = now.AddSeconds(1); break;
@@ -173,10 +184,25 @@ public unsafe partial class AutoBuyer
             {
                 var shop = Game.ReadyAddon("Shop");
                 if (shop == null) { vs = VSub.Start; break; }
+                if (vStartT != default)
+                {   // mede teleporte + caminhada + abertura da loja
+                    var took = (now - vStartT).TotalSeconds; vStartT = default;
+                    if (took > 3) Upd(ref avgVMove, ref nVMove, took);
+                }
                 CurrentLabel = Loc.F("{0}: comprando de {1} ({2}/{3})", vb.Item.Name, v.NpcName, pr.Bought, pr.Need);
                 int row = ShopRow(shop, v.ShopId, vb.Item.Id);
                 if (row < 0) { VendorFail(Loc.T("o item não aparece nesta loja")); return; }
-                vClickQty = Math.Min(ShopBatch, pr.Need - pr.Bought);
+                int want = Math.Min(BatchOf(vb.Item.Id), pr.Need - pr.Bought);
+                int room = BagRoom(vb.Item.Id);
+                if (room <= 0)
+                {
+                    Plugin.Chat.Print(Loc.F("[TCBuy] Inventário cheio ({0}: {1}/{2}). Depositando nos retainers e voltando ao vendedor.", vb.Item.Name, pr.Bought, pr.Need));
+                    vT0 = now; vs = VSub.CloseForDeposit; break;
+                }
+                long gil = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance()->GetGil();
+                if (gil < v.Price) { VendorPause(Loc.T("gil insuficiente")); return; }
+                vClickQty = (int)Math.Min(Math.Min(want, room), gil / v.Price);
+                if (vClickQty < want) ClicksTotal++;      // compra parcial: vai precisar de mais uma
                 vBefore = Game.ItemCount(vb.Item.Id);
                 Game.Fire(shop, false, 0, row, vClickQty, 0);
                 vT0 = now; vs = VSub.WaitBuy; wait = now.AddSeconds(0.4); break;
@@ -189,7 +215,9 @@ public unsafe partial class AutoBuyer
                 int got = Game.ItemCount(vb.Item.Id) - vBefore;
                 if (got >= vClickQty || (got > 0 && now - vT0 > TimeSpan.FromSeconds(3)))
                 {
-                    pr.Bought += got; pr.Spent += got * v.Price; ClicksDone++;
+                    pr.Bought += got; pr.Spent += got * v.Price; ClicksDone++; vTries = 0;
+                    if (vLastBuy != default) Upd(ref avgVBuy, ref nVBuy, (now - vLastBuy).TotalSeconds);
+                    vLastBuy = now;
                     if (pr.Bought >= pr.Need)
                     {
                         Plugin.Chat.Print(Loc.F("[TCBuy] {0}: {1}/{2} do vendedor, {3} gil.", vb.Item.Name, pr.Bought, pr.Need, pr.Spent.ToString("N0")));
@@ -199,8 +227,27 @@ public unsafe partial class AutoBuyer
                     else { vs = VSub.Shop; wait = Ms(0.3, BuyDelay); }
                     break;
                 }
-                if (now - vT0 > TimeSpan.FromSeconds(10)) { VendorFail(Loc.T("a compra não foi confirmada (inventário cheio ou gil insuficiente?)")); return; }
+                if (now - vT0 > TimeSpan.FromSeconds(10))
+                {
+                    if (++vTries >= 3) { VendorPause(Loc.T("a loja não confirmou a compra")); return; }
+                    vs = VSub.Shop;
+                }
                 wait = now.AddSeconds(0.3); break;
+            }
+
+            case VSub.CloseForDeposit:
+            {
+                // fecha a loja (e o menu do NPC, se ele voltar) para o Lifestream conseguir viajar
+                foreach (var name in new[] { "Shop", "SelectIconString", "SelectString" })
+                {
+                    var open = Game.ReadyAddon(name);
+                    if (open == null) continue;
+                    Game.Fire(open, true, -1); wait = now.AddSeconds(0.8); return;
+                }
+                var bye = Game.ReadyAddon("Talk");
+                if (bye != null) { Game.ClickTalk(bye); wait = now.AddSeconds(0.6); break; }
+                if (Game.InEvent && now - vT0 < TimeSpan.FromSeconds(15)) { wait = now.AddSeconds(0.5); break; }
+                StartVendorDeposit(); break;
             }
         }
     }
