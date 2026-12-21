@@ -59,7 +59,7 @@ public unsafe partial class AutoBuyer
         dVendor = true; dMoved = 0; dStart = DateTime.UtcNow;
         dTrigger = vendors[vi].Item.Id;
         dIds = vendors.Take(vi + 1).Select(v => v.Item.Id).ToHashSet();
-        ri = 0; dTries = 0; ds = DSub.Start; State = Step.Deposit;
+        ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
         wait = Ms(1);
     }
 

@@ -2,13 +2,14 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
-// Depósito de cristais: "/li binn" (pousada do mundo de origem + sino), abre cada retainer,
+// Depósito de cristais: "/li binn" (pousada do mundo de origem + sino), abre só os retainers necessários,
 // "Entrust or withdraw items" e move a pilha de cada cristal da rota para o retainer que tiver espaço.
 public unsafe partial class AutoBuyer
 {
     enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, CloseInv, Quit, Finish }
 
-    DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;
+    DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;   // ri = posição na fila de retainers (dQueue)
+    List<int>? dQueue;                          // ordem dos retainers a abrir (posições na lista do sino)
     DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
     HashSet<uint> dIds = new();
 
@@ -17,7 +18,7 @@ public unsafe partial class AutoBuyer
         dVendor = false; dTrigger = trigger; dTriggerHave = have;
         dIds = Progress.Keys.Where(CrystalTracker.IsCrystal).ToHashSet();
         CloseMb();
-        ri = 0; dTries = 0; ds = DSub.Start; State = Step.Deposit;
+        ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
         resuming = true;              // depois do depósito, retoma a etapa em que estava
         wait = Ms(1);
     }
@@ -42,6 +43,32 @@ public unsafe partial class AutoBuyer
             if (s != null && s->ItemId == id) return (i, s->Quantity);
         }
         return (-1, 0);
+    }
+
+    static string RetainerName(RetainerManager* rm, int slot)
+    {
+        var r = rm->GetRetainerBySortedIndex((uint)slot);
+        return r == null ? "?" : r->NameString;
+    }
+
+    // Cristais: abre só os retainers necessários, escolhidos pelo que o plugin já sabe de cada um.
+    // Itens de NPC: não há esses dados; abre na ordem da lista e enche um retainer antes de passar ao próximo.
+    List<int> DepositQueue(RetainerManager* rm, int count)
+    {
+        if (dVendor) return Enumerable.Range(0, count).ToList();
+        var known = crystals.Retainers;
+        var rets = new List<IReadOnlyDictionary<uint, int>?>();
+        for (int i = 0; i < count; i++)
+        {
+            var r = rm->GetRetainerBySortedIndex((uint)i);
+            rets.Add(r != null && known.TryGetValue(r->RetainerId, out var c) ? c.Counts : null);
+        }
+        var move = dIds.ToDictionary(id => id, id => crystals.LiveInventory(id));
+        var order = Planner.RetainerOrder(rets, move, CrystalCap);
+        int planned = order.TakeWhile(i => rets[i] != null).Count();
+        if (planned > 0)
+            Plugin.Chat.Print(Loc.F("[TCBuy] Depósito: {0} retainer(s) bastam: {1}.", planned, string.Join(", ", order.Take(planned).Select(i => RetainerName(rm, i)))));
+        return order;
     }
 
     bool NothingLeftToDeposit => dIds.All(id => (dVendor ? BagCount(id) : crystals.LiveInventory(id)) == 0);
@@ -96,10 +123,12 @@ public unsafe partial class AutoBuyer
                 if (list == null) { ds = DSub.Interact; break; }
                 var rm = RetainerManager.Instance();
                 int count = rm == null ? 0 : (int)rm->GetRetainerCount();
-                if (NothingLeftToDeposit || ri >= count) { ds = DSub.Finish; break; }
-                CurrentLabel = Loc.F("Depositando: retainer {0}/{1}", ri + 1, count);
+                dQueue ??= DepositQueue(rm, count);
+                if (NothingLeftToDeposit || ri >= dQueue.Count) { ds = DSub.Finish; break; }
+                int slot = dQueue[ri];
+                CurrentLabel = Loc.F("Depositando: retainer {0} ({1}/{2} da lista)", RetainerName(rm, slot), slot + 1, count);
                 dFull.Clear();
-                Game.Fire(list, true, 2, ri);
+                Game.Fire(list, true, 2, slot);
                 dT0 = now; ds = DSub.WaitMenu; wait = now.AddSeconds(1); break;
             }
 

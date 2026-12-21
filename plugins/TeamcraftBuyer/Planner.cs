@@ -91,6 +91,36 @@ public static class Planner
         return (trips, stacks);
     }
 
+    // Depósito de cristais: quais retainers abrir, e em que ordem, para guardar tudo abrindo o MENOR número deles.
+    // retainers[i] = cristais que o retainer na posição i da lista do sino tem (null = nunca aberto, sem dados);
+    // move = cristais a depositar. Cada tipo tem limite próprio por retainer, então um retainer recebe todos os tipos que couberem.
+    // Os retainers sem dados e os que sobrarem vêm depois, como reserva caso os dados estejam desatualizados.
+    public static List<int> RetainerOrder(IReadOnlyList<IReadOnlyDictionary<uint, int>?> retainers, IReadOnlyDictionary<uint, int> move, int cap)
+    {
+        var types = move.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList();
+        var known = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] != null).ToList();
+        bool Fits(int i, uint id) => retainers[i]!.GetValueOrDefault(id) + move[id] <= cap;
+        var coverable = types.Where(id => known.Any(i => Fits(i, id))).ToList();
+
+        // menor conjunto de retainers conhecidos que recebe todos os tipos que cabem em algum (no máximo 10 retainers: 1024 combinações)
+        List<int> best = new();
+        if (coverable.Count > 0 && known.Count <= 16)
+        {
+            int bestMask = -1, bestSize = int.MaxValue;
+            for (int mask = 1; mask < 1 << known.Count; mask++)
+            {
+                int size = System.Numerics.BitOperations.PopCount((uint)mask);
+                if (size >= bestSize) continue;
+                if (coverable.All(id => known.Where((_, b) => (mask >> b & 1) != 0).Any(i => Fits(i, id))))
+                { bestMask = mask; bestSize = size; }
+            }
+            best = known.Where((_, b) => (bestMask >> b & 1) != 0).ToList();
+        }
+        // primeiro os escolhidos; depois os sem dados (podem ter espaço para o resto); por fim os demais
+        var unknown = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] == null);
+        return best.Concat(unknown).Concat(known.Except(best)).ToList();
+    }
+
     // Monta a rota. ORDEM: 0) separa o que sai mais barato no vendedor NPC; 1) escolhe ofertas e servidores so pelo CUSTO;
     // 2) so DEPOIS aplica o limite de gasto extra.
     public static PlanResult Build(List<Need> needsIn, Dictionary<uint, List<Listing>> offers,
