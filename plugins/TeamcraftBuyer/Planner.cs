@@ -93,28 +93,35 @@ public static class Planner
 
     // Depósito de cristais: quais retainers abrir, e em que ordem, para guardar tudo abrindo o MENOR número deles.
     // retainers[i] = cristais que o retainer na posição i da lista do sino tem (null = nunca aberto, sem dados);
-    // move = cristais a depositar. Cada tipo tem limite próprio por retainer, então um retainer recebe todos os tipos que couberem.
+    // move = cristais a depositar. Um tipo pode ser dividido: cada retainer aberto é enchido até o limite (cap)
+    // e o resto vai para o próximo; por isso basta que a soma do espaço livre dos escolhidos cubra cada tipo.
     // Os retainers sem dados e os que sobrarem vêm depois, como reserva caso os dados estejam desatualizados.
     public static List<int> RetainerOrder(IReadOnlyList<IReadOnlyDictionary<uint, int>?> retainers, IReadOnlyDictionary<uint, int> move, int cap)
     {
         var types = move.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList();
         var known = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] != null).ToList();
-        bool Fits(int i, uint id) => retainers[i]!.GetValueOrDefault(id) + move[id] <= cap;
-        var coverable = types.Where(id => known.Any(i => Fits(i, id))).ToList();
+        int Room(int i, uint id) => Math.Max(0, cap - retainers[i]!.GetValueOrDefault(id));
+        // quanto de cada tipo dá para guardar nos conhecidos (pode ser menos que o total, se não houver espaço)
+        var goal = types.ToDictionary(id => id, id => Math.Min(move[id], known.Sum(i => Room(i, id))));
 
-        // menor conjunto de retainers conhecidos que recebe todos os tipos que cabem em algum (no máximo 10 retainers: 1024 combinações)
+        // menor conjunto de retainers conhecidos cujo espaço somado guarda tudo isso (até 10 retainers: 1024 combinações);
+        // no empate, o de mais espaço livre
         List<int> best = new();
-        if (coverable.Count > 0 && known.Count <= 16)
+        if (goal.Values.Any(v => v > 0) && known.Count <= 16)
         {
-            int bestMask = -1, bestSize = int.MaxValue;
+            int bestMask = 0, bestSize = int.MaxValue; long bestRoom = -1;
             for (int mask = 1; mask < 1 << known.Count; mask++)
             {
                 int size = System.Numerics.BitOperations.PopCount((uint)mask);
-                if (size >= bestSize) continue;
-                if (coverable.All(id => known.Where((_, b) => (mask >> b & 1) != 0).Any(i => Fits(i, id))))
-                { bestMask = mask; bestSize = size; }
+                if (size > bestSize) continue;
+                var set = known.Where((_, b) => (mask >> b & 1) != 0).ToList();
+                if (!types.All(id => set.Sum(i => Room(i, id)) >= goal[id])) continue;
+                long room = types.Sum(id => (long)set.Sum(i => Room(i, id)));
+                if (size < bestSize || room > bestRoom) { bestMask = mask; bestSize = size; bestRoom = room; }
             }
-            best = known.Where((_, b) => (bestMask >> b & 1) != 0).ToList();
+            // abre primeiro os de mais espaço: enche cada um até o limite antes de passar ao próximo
+            best = known.Where((_, b) => (bestMask >> b & 1) != 0)
+                .OrderByDescending(i => types.Sum(id => Math.Min(Room(i, id), move[id]))).ToList();
         }
         // primeiro os escolhidos; depois os sem dados (podem ter espaço para o resto); por fim os demais
         var unknown = Enumerable.Range(0, retainers.Count).Where(i => retainers[i] == null);

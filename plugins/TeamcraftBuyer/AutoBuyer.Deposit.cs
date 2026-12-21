@@ -3,7 +3,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
 // Depósito de cristais: "/li binn" (pousada do mundo de origem + sino), abre só os retainers necessários,
-// "Entrust or withdraw items" e move a pilha de cada cristal da rota para o retainer que tiver espaço.
+// "Entrust or withdraw items" e enche cada um até o limite; o que sobra vai para o próximo.
 public unsafe partial class AutoBuyer
 {
     enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, CloseInv, Quit, Finish }
@@ -172,11 +172,13 @@ public unsafe partial class AutoBuyer
                     var (src, qty) = SlotOf(InventoryType.Crystals, id);
                     if (src < 0 || qty <= 0) continue;
                     var (dst, ret) = SlotOf(InventoryType.RetainerCrystals, id);
-                    if (ret + qty > CrystalCap) { dFull.Add(id); continue; }      // não cabe neste retainer: tenta o próximo
+                    // retainer já no limite: tenta o próximo. Se só cabe parte, o jogo completa a pilha do retainer
+                    // até o limite e o resto fica no inventário (vai para o próximo retainer)
+                    if (ret >= CrystalCap) { dFull.Add(id); continue; }
                     if (dst < 0) dst = src;                                       // slot fixo por tipo de cristal
                     if (DryRun)
                     {
-                        Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", qty.ToString("N0"), CrystalTracker.NameOf(id)));
+                        Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", Math.Min(qty, CrystalCap - ret).ToString("N0"), CrystalTracker.NameOf(id)));
                         dFull.Add(id); continue;
                     }
                     dMoving = id; dBefore = qty;
