@@ -3,13 +3,14 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace TeamcraftBuyer;
 
 // Depósito de cristais: "/li binn" (pousada do mundo de origem + sino), abre só os retainers necessários,
-// "Entrust or withdraw items" e enche cada um até o limite; o que sobra vai para o próximo.
+// "Entrust or withdraw items" e enche cada um até o limite (responde a janela de quantidade); o resto vai para o próximo.
 public unsafe partial class AutoBuyer
 {
     enum DSub { Start, WaitBell, Interact, WaitList, Pick, WaitMenu, WaitInv, Move, WaitMove, CloseInv, Quit, Finish }
 
     DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;   // ri = posição na fila de retainers (dQueue)
-    List<int>? dQueue;                          // ordem dos retainers a abrir (posições na lista do sino)
+    List<int>? dQueue;
+    int dAmount;                                // quanto mover agora (o que cabe no retainer); vai na janela de quantidade                          // ordem dos retainers a abrir (posições na lista do sino)
     DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
     HashSet<uint> dIds = new();
 
@@ -172,8 +173,8 @@ public unsafe partial class AutoBuyer
                     var (src, qty) = SlotOf(InventoryType.Crystals, id);
                     if (src < 0 || qty <= 0) continue;
                     var (dst, ret) = SlotOf(InventoryType.RetainerCrystals, id);
-                    // retainer já no limite: tenta o próximo. Se só cabe parte, o jogo completa a pilha do retainer
-                    // até o limite e o resto fica no inventário (vai para o próximo retainer)
+                    // retainer já no limite: tenta o próximo. Se só cabe parte, move só isso (o jogo pergunta a quantidade)
+                    // e o resto fica no inventário para o próximo retainer
                     if (ret >= CrystalCap) { dFull.Add(id); continue; }
                     if (dst < 0) dst = src;                                       // slot fixo por tipo de cristal
                     if (DryRun)
@@ -181,7 +182,7 @@ public unsafe partial class AutoBuyer
                         Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", Math.Min(qty, CrystalCap - ret).ToString("N0"), CrystalTracker.NameOf(id)));
                         dFull.Add(id); continue;
                     }
-                    dMoving = id; dBefore = qty;
+                    dMoving = id; dBefore = qty; dAmount = Math.Min(qty, CrystalCap - ret);
                     InventoryManager.Instance()->MoveItemSlot(InventoryType.Crystals, (ushort)src, InventoryType.RetainerCrystals, (ushort)dst, true);
                     dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); return;
                 }
@@ -190,6 +191,9 @@ public unsafe partial class AutoBuyer
 
             case DSub.WaitMove:
             {
+                // "Select amount to deposit": preenche com o que cabe no retainer e confirma
+                var amount = Game.ReadyAddon("InputNumeric");
+                if (amount != null) { Game.Fire(amount, true, dAmount); wait = now.AddSeconds(0.6); break; }
                 int qty = dVendor ? BagCount(dMoving) : SlotOf(InventoryType.Crystals, dMoving).Qty;
                 if (qty < dBefore)
                 {

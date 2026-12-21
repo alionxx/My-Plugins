@@ -77,7 +77,7 @@ public unsafe partial class AutoBuyer
             // completa uma pilha existente se couber inteira; senão, usa um espaço vazio
             var dst = theirs.Where(t => t.Id == src.Id && t.Qty + src.Qty <= stack).Concat(theirs.Where(t => t.Id == 0)).Take(1).ToList();
             if (dst.Count == 0) { dFull.Add(src.Id); continue; }
-            dMoving = src.Id; dBefore = BagCount(src.Id);
+            dMoving = src.Id; dBefore = BagCount(src.Id); dAmount = src.Qty;
             InventoryManager.Instance()->MoveItemSlot(src.Bag, (ushort)src.Index, dst[0].Bag, (ushort)dst[0].Index, true);
             dT0 = now;
             return true;
