@@ -19,6 +19,7 @@ public static class Loc
 
     static readonly Dictionary<string, string> En = new()
     {
+        ["[TCBuy] O depósito de {0}x {1} não aconteceu (retainer tinha {2}); tentando o próximo retainer."] = "[TCBuy] Depositing {0}x {1} did not happen (retainer had {2}); trying the next retainer.",
         // ---------- depósito parcial pelo menu ----------
         ["[TCBuy] O menu do {0} não abriu; tentando o próximo retainer."] = "[TCBuy] The {0} menu did not open; trying the next retainer.",
         ["[TCBuy] Menu do {0} sem opção de entregar ao retainer: {1}."] = "[TCBuy] The {0} menu has no entrust option (actions: {1}).",

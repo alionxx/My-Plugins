@@ -16,7 +16,7 @@ public unsafe partial class AutoBuyer
     int dAmount;                                // quanto mover agora (o que cabe no retainer); vai na janela de quantidade
     DateTime dEntrustAt;                        // quando o plugin clicou em "Entrust to Retainer"
     string dPrompt = "";                        // texto lido da última janela de quantidade recusada
-    int dSrc, dOwner;                           // slot do cristal no inventário; qual janela tenta abrir o menu (0, 1)
+    int dSrc, dOwner, dRetHad;                           // slot do cristal no inventário; qual janela tenta abrir o menu (0, 1)
     DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
     HashSet<uint> dIds = new();
 
@@ -230,24 +230,19 @@ public unsafe partial class AutoBuyer
                     if (dFull.Contains(id)) continue;
                     var (src, qty) = SlotOf(InventoryType.Crystals, id);
                     if (src < 0 || qty <= 0) continue;
-                    var (dst, ret) = SlotOf(InventoryType.RetainerCrystals, id);
+                    var (_, ret) = SlotOf(InventoryType.RetainerCrystals, id);
                     // retainer já no limite: tenta o próximo. Se só cabe parte, move só isso (o jogo pergunta a quantidade)
                     // e o resto fica no inventário para o próximo retainer
                     if (ret >= CrystalCap) { dFull.Add(id); continue; }
-                    if (dst < 0) dst = src;                                       // slot fixo por tipo de cristal
                     if (DryRun)
                     {
                         Plugin.Chat.Print(Loc.F("[TCBuy][SIMULAÇÃO] depositaria {0}x {1}.", Math.Min(qty, CrystalCap - ret).ToString("N0"), CrystalTracker.NameOf(id)));
                         dFull.Add(id); continue;
                     }
-                    dMoving = id; dBefore = qty; dAmount = Math.Min(qty, CrystalCap - ret); dSrc = src;
-                    if (dAmount < qty)
-                    {   // só cabe parte: mover direto tenta a pilha inteira e o jogo recusa ("Insufficient inventory space").
-                        // Vai pelo menu do clique direito, que pergunta a quantidade.
-                        dOwner = 0; ds = DSub.Context; return;
-                    }
-                    InventoryManager.Instance()->MoveItemSlot(InventoryType.Crystals, (ushort)src, InventoryType.RetainerCrystals, (ushort)dst, true);
-                    dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); return;
+                    dMoving = id; dBefore = qty; dAmount = Math.Min(qty, CrystalCap - ret); dSrc = src; dRetHad = ret;
+                    // Sempre pelo menu do clique direito ("Entrust to Retainer"), que pergunta a quantidade:
+                    // mover direto (MoveItemSlot) é recusado ou ignorado pelo jogo quando o retainer já tem cristais.
+                    dOwner = 0; ds = DSub.Context; return;
                 }
                 ds = DSub.CloseInv; wait = Ms(0.5, SearchDelay); break;
             }
@@ -269,7 +264,13 @@ public unsafe partial class AutoBuyer
                     if (!dVendor) Plugin.Chat.Print(Loc.F("[TCBuy] Depositados {0}x {1}.", (dBefore - qty).ToString("N0"), CrystalTracker.NameOf(dMoving)));
                     ds = DSub.Move; wait = Ms(0.4, BuyDelay); break;
                 }
-                if (now - dT0 > TimeSpan.FromSeconds(5)) { dFull.Add(dMoving); ds = DSub.Move; break; }
+                if (now - dT0 > TimeSpan.FromSeconds(5))
+                {
+                    if (!dVendor)
+                        Plugin.Chat.PrintError(Loc.F("[TCBuy] O depósito de {0}x {1} não aconteceu (retainer tinha {2}); tentando o próximo retainer.",
+                            dAmount.ToString("N0"), CrystalTracker.NameOf(dMoving), dRetHad.ToString("N0")));
+                    dFull.Add(dMoving); ds = DSub.Move; break;
+                }
                 wait = now.AddSeconds(0.3); break;
             }
 
@@ -278,7 +279,11 @@ public unsafe partial class AutoBuyer
                 // menu do clique direito no cristal; o dono do menu pode ser a janela do inventário ou a do retainer
                 var owner = dOwner == 0 ? PlayerInventoryAddon() : RetainerInventoryAddon();
                 if (owner == null && dOwner == 0) { dOwner = 1; break; }
-                if (owner == null) { dFull.Add(dMoving); ds = DSub.Move; break; }
+                if (owner == null)
+                {
+                    Plugin.Chat.PrintError(Loc.F("[TCBuy] O menu do {0} não abriu; tentando o próximo retainer.", CrystalTracker.NameOf(dMoving)));
+                    dFull.Add(dMoving); ds = DSub.Move; break;
+                }
                 AgentInventoryContext.Instance()->OpenForItemSlot(InventoryType.Crystals, dSrc, 0, owner->Id);
                 dT0 = now; ds = DSub.WaitContext; wait = now.AddSeconds(0.4); break;
             }
