@@ -687,7 +687,7 @@ public unsafe partial class AutoBuyer : IDisposable
             var needs = left.Select(p => new Need(p.Id, p.Name, p.Need - p.Bought)).ToList();
             var extraLeft = left.ToDictionary(p => p.Id, p => Math.Max(0, MaxOverspend - p.Extra));
             var curWorld = knownWorld != "" ? knownWorld : (CurrentWorld() ?? HomeWorld);
-            var avoid = BlockedWorlds.ToHashSet();
+            var avoid = BlockedWorlds.Concat(NeverWorlds).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var scope = Scope; var hdc = HomeDc; var cross = Cross; var wp = WorldPenalty; var dp = DcPenalty;
             CurrentLabel = Loc.T("Re-checando o que faltou no Universalis");
             Plugin.Chat.Print(Loc.F("[TCBuy] Re-checando no Universalis ({0}/{1}): {2}", replans, MaxReplans, string.Join(", ", left.Select(p => $"{p.Need - p.Bought}x {p.Name}"))));

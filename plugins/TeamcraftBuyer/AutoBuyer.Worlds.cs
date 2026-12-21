@@ -5,7 +5,17 @@ namespace TeamcraftBuyer;
 // ficam de fora até o fim, e o que ia ser comprado neles é re-planejado em outros mundos.
 public unsafe partial class AutoBuyer
 {
-    public readonly HashSet<string> BlockedWorlds = new();
+    public readonly HashSet<string> BlockedWorlds = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> NeverWorlds = new(StringComparer.OrdinalIgnoreCase);   // lista fixa das configurações
+
+    // "Balmung, Gilgamesh" -> {Balmung, Gilgamesh}
+    public static HashSet<string> ParseWorlds(string text) =>
+        text.Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    // ofertas sem os mundos proibidos
+    public static Dictionary<uint, List<Listing>> WithoutWorlds(Dictionary<uint, List<Listing>> offers, ISet<string> avoid) =>
+        avoid.Count == 0 ? offers : offers.ToDictionary(kv => kv.Key, kv => kv.Value.Where(l => !avoid.Contains(l.World)).ToList());
     bool blockReplan;            // re-planejamento causado por mundo bloqueado (não gasta as re-checagens)
     DateTime idleSince;          // desde quando o Lifestream está parado sem a viagem ter começado
 

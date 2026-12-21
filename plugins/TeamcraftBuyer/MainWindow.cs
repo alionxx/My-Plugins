@@ -77,7 +77,7 @@ public class MainWindow : Window
     string Signature() =>
         $"{homeDc}|{homeWorld}|{crossDc}|{dcPenalty}|{worldPenalty}|{maxOverspend}|{buyer.Tolerance}|{buyer.MaxGilPerItem}|{buyer.UseDelays}|{buyer.MaxReplans}|" +
         $"{buyer.WorldDelay.MinMs}|{buyer.WorldDelay.MaxMs}|{buyer.SearchDelay.MinMs}|{buyer.SearchDelay.MaxMs}|{buyer.BuyDelay.MinMs}|{buyer.BuyDelay.MaxMs}|" +
-        $"{buyer.CrystalMargin}|{cfg.UseVendors}|{cfg.AccentColor}|{cfg.BackgroundColor}|{cfg.WindowOpacity}|{cfg.UiScale}|{cfg.SidebarMode}|{cfg.Language}|{string.Join(",", cfg.CrystalTargets.Select(kv => $"{kv.Key}:{kv.Value}"))}|{input}";
+        $"{buyer.CrystalMargin}|{cfg.UseVendors}|{cfg.AccentColor}|{cfg.BackgroundColor}|{cfg.WindowOpacity}|{cfg.UiScale}|{cfg.SidebarMode}|{cfg.Language}|{cfg.AvoidWorlds}|{string.Join(",", cfg.CrystalTargets.Select(kv => $"{kv.Key}:{kv.Value}"))}|{input}";
 
     // grava 1s depois da ultima alteracao (evita escrever a cada tecla)
     void AutoSave()
@@ -1110,6 +1110,7 @@ public class MainWindow : Window
         buyer.Scope = crossDc && Universalis.DcRegion.TryGetValue(homeDc, out var rg) ? rg : homeDc;
         buyer.MaxOverspend = maxOverspend;
         buyer.CrystalCap = cfg.CrystalCap;
+        buyer.NeverWorlds = AutoBuyer.ParseWorlds(cfg.AvoidWorlds);
         buyer.Start(plan, needs, planKind);
         page = Page.Run;
     }
@@ -1146,6 +1147,19 @@ public class MainWindow : Window
                     Loc.T("O plugin ignora ofertas acima do preço planejado mais esta tolerância."))) buyer.Tolerance = 1f + tol / 100f;
             var max = buyer.MaxGilPerItem;
             if (IntField(Loc.T("Teto de gil por unidade"), ref max, 10_000, 100_000, 240 * S, Loc.T("Nunca compra uma unidade acima deste valor."))) buyer.MaxGilPerItem = max;
+        });
+
+        Card("##avoid", () =>
+        {
+            CardTitle(Loc.T("Mundos proibidos"), Loc.T("O plugin nunca compra nem viaja para estes mundos. Separe por vírgula. Vale no próximo cálculo de rota."));
+            var txt = cfg.AvoidWorlds;
+            ImGui.SetNextItemWidth(Math.Min(Avail, 360 * S));
+            if (ImGui.InputTextWithHint("##avoidWorlds", "Balmung, Gilgamesh", ref txt, 400)) cfg.AvoidWorlds = txt;
+            if (Universalis.WorldDc.Count > 0)
+            {
+                var unknown = AutoBuyer.ParseWorlds(txt).Where(x => !Universalis.WorldDc.Keys.Any(k => k.Equals(x, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (unknown.Count > 0) ImGui.TextColored(Theme.Warning, Loc.F("Mundo não reconhecido: {0}", string.Join(", ", unknown)));
+            }
         });
 
         Card("##recheck", () =>
@@ -1319,7 +1333,7 @@ public class MainWindow : Window
             await Universalis.LoadMeta();
             if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = Loc.F("DC '{0}' não encontrado.", homeDc); return; }
             var scope = crossDc ? region : homeDc;
-            var offers = await Universalis.Fetch(scope, parsed);
+            var offers = AutoBuyer.WithoutWorlds(await Universalis.Fetch(scope, parsed), AutoBuyer.ParseWorlds(cfg.AvoidWorlds));
             Func<uint, VendorOffer?>? vendorFor = null;
             if (cfg.UseVendors)
             {
@@ -1353,7 +1367,7 @@ public class MainWindow : Window
             await Universalis.LoadMeta();
             if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = Loc.F("DC '{0}' não encontrado.", homeDc); return; }
             var scope = crossDc ? region : homeDc;
-            var offers = await Universalis.Fetch(scope, list);
+            var offers = AutoBuyer.WithoutWorlds(await Universalis.Fetch(scope, list), AutoBuyer.ParseWorlds(cfg.AvoidWorlds));
             var p = Planner.Build(list, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend);
             p = p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
             SetPlan(p, list, RunKind.Crystals);

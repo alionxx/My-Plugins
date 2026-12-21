@@ -32,6 +32,7 @@ public class Configuration : IPluginConfiguration
     public int MaxGilPerItem { get; set; } = 500_000;
     public bool UseVendors { get; set; } = true;
     public int MaxReplans { get; set; } = 3;
+    public string AvoidWorlds { get; set; } = "";       // mundos que o plugin nunca visita, separados por vírgula
 
     // atrasos
     public bool UseDelays { get; set; } = true;

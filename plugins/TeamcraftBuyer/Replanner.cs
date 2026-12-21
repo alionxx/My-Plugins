@@ -9,8 +9,7 @@ public static class Replanner
         bool cross, long worldPenalty, long dcPenalty, Dictionary<uint, long> wasteLeft, ISet<string>? avoid = null)
     {
         var offers = await Universalis.Fetch(scope, needs, fresh: true);
-        if (avoid is { Count: > 0 })      // mundos bloqueados nesta execução (congestionados)
-            offers = offers.ToDictionary(kv => kv.Key, kv => kv.Value.Where(l => !avoid.Contains(l.World)).ToList());
+        if (avoid != null) offers = AutoBuyer.WithoutWorlds(offers, avoid);   // mundos proibidos ou bloqueados nesta execução
         return Planner.Build(needs, offers, homeDc, curWorld, cross, worldPenalty, dcPenalty,
             id => wasteLeft.GetValueOrDefault(id, 0));
     }

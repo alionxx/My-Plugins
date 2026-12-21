@@ -19,6 +19,10 @@ public static class Loc
 
     static readonly Dictionary<string, string> En = new()
     {
+        // ---------- mundos proibidos ----------
+        ["Mundos proibidos"] = "Avoided worlds",
+        ["O plugin nunca compra nem viaja para estes mundos. Separe por vírgula. Vale no próximo cálculo de rota."] = "The plugin never buys on or travels to these worlds. Separate with commas. Applies from the next route calculation.",
+        ["Mundo não reconhecido: {0}"] = "Unknown world: {0}",
         // ---------- mundos congestionados ----------
         ["mundo congestionado"] = "world is congested",
         ["a viagem não começou depois de 2 tentativas"] = "the trip did not start after 2 attempts",
