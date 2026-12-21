@@ -14,6 +14,8 @@ public unsafe partial class AutoBuyer
     DSub ds; int ri, dTries, dBefore; uint dTrigger, dMoving; int dTriggerHave;   // ri = posição na fila de retainers (dQueue)
     List<int>? dQueue;                          // ordem dos retainers a abrir (posições na lista do sino)
     int dAmount;                                // quanto mover agora (o que cabe no retainer); vai na janela de quantidade
+    DateTime dEntrustAt;                        // quando o plugin clicou em "Entrust to Retainer"
+    string dPrompt = "";                        // texto lido da última janela de quantidade recusada
     int dSrc, dOwner;                           // slot do cristal no inventário; qual janela tenta abrir o menu (0, 1)
     DateTime dT0; readonly HashSet<uint> dFull = new();   // cristais que não couberam no retainer atual
     HashSet<uint> dIds = new();
@@ -67,16 +69,27 @@ public unsafe partial class AutoBuyer
     }
 
     // Janela de quantidade: só responde se for a do depósito. Devolve false se for outra janela.
-    bool AnswerDepositAmount(AtkUnitBase* numeric)
+    // Aceita a janela que abriu logo depois do nosso clique em "Entrust to Retainer", ou que tenha o texto do depósito.
+    bool AnswerDepositAmount(AtkUnitBase* numeric, DateTime now)
     {
         if (numeric->AtkValuesCount < 7) return false;
         var v = (AddonInputNumeric.InputNumericAtkValues*)numeric->AtkValues;
-        var prompt = Game.Strings(numeric)[6];       // PromptText (o primeiro texto é o do botão OK)
-        var expected = RaptureTextModule.Instance()->GetAddonText(DepositPromptText).ToString();
-        if (v->MinValue.Type != AtkValueType.UInt || v->MaxValue.Type != AtkValueType.UInt || prompt != expected) return false;
-        int amount = (int)Math.Clamp((uint)dAmount, v->MinValue.UInt, v->MaxValue.UInt);
+        var prompt = Game.Strings(numeric)[6].Trim();      // PromptText (o primeiro texto é o do botão OK)
+        dPrompt = prompt;
+        var expected = Dalamud.Game.Text.SeStringHandling.SeString.Parse(RaptureTextModule.Instance()->GetAddonText(DepositPromptText)).TextValue.Trim();
+        bool ours = now - dEntrustAt < TimeSpan.FromSeconds(4) || (expected != "" && prompt == expected);
+        if (!ours) return false;
+        if (!NumberOf(v->MinValue, out long min) || !NumberOf(v->MaxValue, out long max)) { min = 1; max = CrystalCap; }
+        int amount = (int)Math.Clamp(dAmount, min, Math.Max(min, max));
         numeric->FireCallbackInt(amount);
+        dEntrustAt = default;
         return true;
+    }
+
+    static bool NumberOf(AtkValue v, out long n)
+    {
+        n = v.Type switch { AtkValueType.UInt => v.UInt, AtkValueType.Int => v.Int, _ => -1 };
+        return n >= 0;
     }
 
     static (int Slot, int Qty) SlotOf(InventoryType type, uint id)
@@ -245,8 +258,8 @@ public unsafe partial class AutoBuyer
                 var amount = Game.ReadyAddon("InputNumeric");
                 if (amount != null)
                 {
-                    if (!AnswerDepositAmount(amount))
-                    { DepositFail(Loc.T("apareceu uma janela de quantidade que não é a do depósito; deixei para você")); return; }
+                    if (!AnswerDepositAmount(amount, now))
+                    { DepositFail(Loc.F("apareceu uma janela de quantidade que não é a do depósito (\"{0}\"); deixei para você", dPrompt)); return; }
                     wait = now.AddSeconds(0.6); break;
                 }
                 int qty = dVendor ? BagCount(dMoving) : SlotOf(InventoryType.Crystals, dMoving).Qty;
@@ -294,6 +307,7 @@ public unsafe partial class AutoBuyer
                 }
                 Game.Fire(menu, false, 0, idx, 0u, 0, 0);
                 CloseContextMenu(agent, menu);
+                dEntrustAt = now;
                 // a janela "Select amount to deposit" é respondida em WaitMove com dAmount
                 dT0 = now; ds = DSub.WaitMove; wait = now.AddSeconds(0.5); break;
             }
