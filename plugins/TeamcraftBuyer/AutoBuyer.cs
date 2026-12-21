@@ -330,7 +330,7 @@ public unsafe partial class AutoBuyer : IDisposable
         Step.Confirm => false,
         Step.Buying => sub != Sub.Click,
         Step.Vendor => vs != VSub.WaitBuy,
-        Step.Deposit => ds != DSub.WaitMove,
+        Step.Deposit => ds is not (DSub.WaitMove or DSub.Context or DSub.WaitContext),
         _ => true
     };
 
