@@ -47,11 +47,19 @@ public static unsafe class Game
     public static void ClickTalk(AtkUnitBase* talk)
     {
         if (talk == null) return;
-        var evt = stackalloc AtkEvent[1];
-        NativeMemory.Clear(evt, (nuint)sizeof(AtkEvent));
-        var data = stackalloc AtkEventData[1];
-        NativeMemory.Clear(data, (nuint)sizeof(AtkEventData));
-        talk->ReceiveEvent(AtkEventType.MouseClick, 0, evt, data);
+        var stage = AtkStage.Instance();
+        if (stage == null) return;
+        // o jogo lê quem recebe (Listener) e o alvo (Target): com os dois zerados ele acessa o endereço 0 e fecha
+        var evt = new AtkEvent
+        {
+            Listener = (AtkEventListener*)talk,
+            Target = &stage->AtkEventTarget,
+            State = new AtkEventState { StateFlags = (AtkEventStateFlags)132 },
+        };
+        var data = new AtkEventData();
+        talk->ReceiveEvent(AtkEventType.MouseDown, 0, &evt, &data);
+        talk->ReceiveEvent(AtkEventType.MouseClick, 0, &evt, &data);
+        talk->ReceiveEvent(AtkEventType.MouseUp, 0, &evt, &data);
     }
 
     // Opções de um menu SelectString / SelectIconString.

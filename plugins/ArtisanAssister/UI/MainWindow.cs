@@ -447,6 +447,7 @@ public class MainWindow : Window
         var total = runner.Plan?.Batches.Count ?? 0;
         var sub = !running ? (runner.DryRun ? T("simulation on", "simulação ligada") : !ArtisanIpc.Available ? T("Artisan not loaded", "Artisan não carregado") : T("ready", "pronto"))
             : runner.PullMode ? T("pulling finished items from retainers", "puxando prontos dos retainers")
+            : !runner.HasEstimate ? T($"step {runner.BatchIndex + 1}/{total}", $"etapa {runner.BatchIndex + 1}/{total}")
             : T($"step {runner.BatchIndex + 1}/{total} · ~{Dur(runner.Remaining())} left", $"etapa {runner.BatchIndex + 1}/{total} · restam ~{Dur(runner.Remaining())}");
         dl.AddText(new Vector2(x, pos.Y + 32 * S), (runner.DryRun || !ArtisanIpc.Available ? Theme.Warning : Theme.TextMute).U32(), Widgets.Ellipsize(sub, tw));
 
@@ -918,7 +919,7 @@ public class MainWindow : Window
                 if (c.Job >= 0) { Widgets.GameIcon(GameData.JobIcon(c.Job), 20 * S, 4); Tip(GameData.JobAbbr[c.Job]); }
             }
             ImGui.TableNextColumn(); ImGui.AlignTextToFramePadding();
-            var doneN = runner.CraftsDone.GetValueOrDefault((b.Index, i));
+            var doneN = runner.DoneOf(b.Index, i);
             Widgets.Dim(st is StepState.Pending ? $"{c.Crafts:N0}x" + (c.Yield > 1 ? $" (={c.Crafts * c.Yield:N0})" : "") : $"{Math.Min(doneN, c.Crafts):N0}/{c.Crafts:N0}");
             ImGui.TableNextColumn(); ImGui.AlignTextToFramePadding();
             var (txt, col, icon) = st switch
@@ -1033,7 +1034,7 @@ public class MainWindow : Window
         KpiRow(
             (FontAwesomeIcon.LayerGroup, Theme.Accent, T("Steps", "Etapas"), batches == 0 ? "—" : $"{runner.DoneBatches.Count}/{batches}", running ? T("now: ", "agora: ") + (runner.BatchIndex + 1) : "", batches == 0 ? null : (float)runner.DoneBatches.Count / batches),
             (FontAwesomeIcon.Hammer, Theme.Info, "Crafts", Fmt(runner.CraftsFinished), T("of ", "de ") + Fmt(runner.TotalCrafts), runner.TotalCrafts == 0 ? null : (float)runner.CraftsFinished / runner.TotalCrafts),
-            (FontAwesomeIcon.Clock, Theme.Violet, T("Time", "Tempo"), Dur(runner.Elapsed), running && runner.CraftsFinished > 0 ? T($"~{Dur(runner.Remaining())} left", $"restam ~{Dur(runner.Remaining())}") : "", null),
+            (FontAwesomeIcon.Clock, Theme.Violet, T("Time", "Tempo"), Dur(runner.Elapsed), running && runner.HasEstimate ? T($"~{Dur(runner.Remaining())} left", $"restam ~{Dur(runner.Remaining())}") : "", null),
             (FontAwesomeIcon.Warehouse, Theme.Teal, "Retainers", $"{runner.Withdrawals}", T($"withdrawn · {runner.DepositsMade} stored", $"retiradas · {runner.DepositsMade} guardados"), null));
 
         Card("##now", () =>
@@ -1043,7 +1044,9 @@ public class MainWindow : Window
             Widgets.FontText(Plugin.Fonts.Title, head, running ? col : Theme.Text);
             if (runner.CurrentLabel != "") Widgets.Dim(runner.CurrentLabel);
             else Widgets.Muted(p == null ? T("Calculate the steps to start.", "Calcule as etapas para começar.") : runner.Phase == Phase.Finished ? T("Everything crafted and stored.", "Tudo craftado e guardado.") : T("Ready to start.", "Pronto para começar."));
-            if (running && runner.CraftsFinished > 0 && !runner.PullMode)
+            if (running && !runner.PullMode && !runner.HasEstimate)
+                Widgets.Muted(T("The estimate appears after the first crafts.", "A estimativa aparece depois dos primeiros crafts."));
+            if (running && runner.HasEstimate && !runner.PullMode)
             {
                 if (p != null && p.Batches.Count > 1)
                     Widgets.Muted(T("This step ends ", "Esta etapa termina ") + When(runner.BatchRemaining()));
