@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
+    [PluginService] internal static IUnlockState Unlocks { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static INotificationManager Notifications { get; private set; } = null!;
 
@@ -45,6 +46,7 @@ public sealed class Plugin : IDalamudPlugin
     readonly StockTracker stock;
     readonly BuyerView buyerView;
     readonly FlowEngine flow;
+    readonly GilHistory history;
     readonly MainWindow win;
     readonly List<string> commands = new();
 
@@ -69,7 +71,9 @@ public sealed class Plugin : IDalamudPlugin
         flow = new FlowEngine(buyer, buyerView, runner, crafterView, data, stock, Cfg.Crafter);
         var flowView = new FlowView(flow, planner, buyer, buyerView, runner, data, stock, Cfg.Crafter);
 
-        var gilView = new GilView(new GilService(buyerView, data, stock), planner, buyerView, data, Cfg.Crafter);
+        history = new GilHistory(Cfg.Gil, Cfg.Save);
+        flow.Crafted += history.Crafted;
+        var gilView = new GilView(new GilService(buyerView, data, stock, Cfg.Crafter), history, planner, buyerView, data, Cfg.Crafter, Cfg.Gil, Cfg.Save);
 
         win = new MainWindow(flow, flowView, gilView, planner, buyer, buyerView, runner, crafterView);
         ws.AddWindow(win);
@@ -196,6 +200,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= OpenMain;
         PluginInterface.UiBuilder.OpenConfigUi -= win.OpenSettings;
         ws.RemoveAllWindows();
+        history.Dispose();
         buyerView.FlushSave();   // passa os valores da tela para a configuração antes de salvar
         flow.Dispose();
         runner?.Dispose(); runner = null;

@@ -419,8 +419,8 @@ public class BuyerView
             (FontAwesomeIcon.Boxes, Theme.Info, Loc.T("Itens"), items.ToString(), plan.Skipped.Count > 0 ? Loc.F("{0} fora do plano", plan.Skipped.Count) : Loc.T("todos no plano"), null),
             (FontAwesomeIcon.Globe, dcs > 1 ? Theme.Warning : Theme.Accent, Loc.T("Servidores"), stops.Count.ToString(), $"{dcs} Data Center(s)", null),
             (FontAwesomeIcon.Store, Theme.Violet, Loc.T("Vendedores NPC"), plan.Vendor.Count.ToString(), saved > 0 ? Loc.F("economia {0}", FmtGil(saved)) : "", null),
-            (FontAwesomeIcon.Coins, Theme.Success, Loc.T("Gil estimado"), FmtGil(plan.Cost + plan.VendorCost),
-                running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : trips > 0 ? Loc.F("{0} depósito(s)", trips) : "", null));
+            (FontAwesomeIcon.Coins, Theme.Success, Loc.T("Gil estimado"), FmtGil(plan.Total),
+                running ? $"{Loc.F("restam ~{0}", Dur(buyer.Remaining()))}" : trips > 0 ? Loc.F("{0} depósito(s)", trips) : Loc.T("com a taxa de 5%"), null));
 
         if (!ImGui.BeginChild("##stops", ImGui.GetContentRegionAvail(), false)) { ImGui.EndChild(); return; }
 
@@ -477,7 +477,7 @@ public class BuyerView
             bool isCur = running && stop.World == curWorld && buyer.State != Step.Vendor;
             var groups = stop.Buys.GroupBy(b => b.Item.Id).ToList();
             bool allDone = groups.Count > 0 && groups.All(g => buyer.StopStatus.GetValueOrDefault((stop.World, g.Key)) is ItemStatus.Done or ItemStatus.Skipped);
-            long stopCost = stop.Buys.Sum(b => b.Offer.Price * b.Offer.Qty);
+            long stopCost = stop.Buys.Sum(b => b.Offer.Total);
             var deposits = running ? new List<DepositPoint>() : plan.Deposits.Where(d => d.Stop == si).ToList();
 
             Card($"##stop{stop.World}", () =>
@@ -533,7 +533,7 @@ public class BuyerView
                     }
                     var buys = grp.OrderBy(b => b.Offer.Price).ToList();
                     int units = buys.Sum(b => b.Offer.Qty);
-                    long cost = buys.Sum(b => b.Offer.Price * b.Offer.Qty);
+                    long cost = buys.Sum(b => b.Offer.Total);
                     var st = buyer.StopStatus.GetValueOrDefault((stop.World, grp.Key));
                     bool buying = st == ItemStatus.Buying;
                     ImGui.TableNextRow();
@@ -1012,6 +1012,24 @@ public class BuyerView
 
     // ===================== calculo =====================
     /// <summary>Rota mais barata para 'list' com o servidor e os limites desta aba. Também usada pela aba Fazer tudo.</summary>
+    /// <summary>Preços de vários itens para comparar combinações, com os servidores e limites desta aba.</summary>
+    public async Task<Flow.PriceBook> PricesAsync(List<Need> list)
+    {
+        await Universalis.LoadMeta();
+        if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) throw new InvalidOperationException(Loc.F("DC '{0}' não encontrado.", homeDc));
+        var offers = AutoBuyer.WithoutWorlds(await Universalis.Fetch(crossDc ? region : homeDc, list), AutoBuyer.ParseWorlds(cfg.AvoidWorlds));
+        return new Flow.PriceBook(offers, NpcPrice(Game.Territory));
+    }
+
+    /// <summary>Quanto as viagens da rota "custam", pelos valores definidos nesta aba.</summary>
+    public long TripCost(PlanResult p) =>
+        (long)worldPenalty * p.Stops.Count(s => s.World != homeWorld) + (long)dcPenalty * p.Stops.Select(s => s.Dc).Where(d => d != homeDc).Distinct().Count();
+
+    /// <summary>Preço por unidade num vendedor NPC, se a opção estiver ligada.</summary>
+    public Func<uint, long?> NpcPrice(uint territory) => id => !cfg.UseVendors || CrystalTracker.IsCrystal(id) ? null : Vendors.Find(id, territory)?.Price;
+
+    public bool CrossDc => crossDc;
+
     public async Task<PlanResult> PlanAsync(List<Need> list, Action<string> progress, bool anyOverspend = false)
     {
         await Universalis.LoadMeta();
@@ -1037,7 +1055,7 @@ public class BuyerView
         var avoid = AutoBuyer.ParseWorlds(cfg.AvoidWorlds);
         var offers = (await Universalis.Offers(crossDc ? region : homeDc, id, hq)).Where(l => !avoid.Contains(l.World)).ToList();
         if (Planner.Cheapest(offers, qty) is not { } best) return null;
-        return (Gil.GilAnalyzer.WithBuyerTax(best.cost), string.Join(", ", best.idx.Select(i => offers[i].World).Distinct()));
+        return (MarketTax.WithBuyerTax(best.cost), string.Join(", ", best.idx.Select(i => offers[i].World).Distinct()));
     }
 
     public string HomeWorld => homeWorld;

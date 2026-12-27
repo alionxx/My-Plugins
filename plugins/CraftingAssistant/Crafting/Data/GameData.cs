@@ -13,7 +13,7 @@ public sealed class GameData
     readonly Dictionary<uint, Recipe> recipeByItem = new();
     readonly Dictionary<uint, CompanyCraftSequence> workshopByItem = new();
     readonly Dictionary<uint, List<(uint ItemId, int Amount)>> workshopCache = new();
-    readonly Dictionary<uint, string> nameCache = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> nameCache = new();   // lido também pelas análises, fora da thread do jogo
 
     public IReadOnlyList<SearchEntry> Searchable { get; }
 
@@ -47,8 +47,7 @@ public sealed class GameData
     {
         if (nameCache.TryGetValue(id, out var n)) return n;
         n = GetItem(id)?.Name.ExtractText() ?? $"Item #{id}";
-        lock (nameCache) nameCache[id] = n;
-        return n;
+        return nameCache[id] = n;
     }
 
     public ushort Icon(uint id) => GetItem(id)?.Icon ?? 0;
@@ -59,6 +58,21 @@ public sealed class GameData
     public bool HasRecipe(uint id) => recipeByItem.ContainsKey(id);
     public bool HasWorkshop(uint id) => workshopByItem.ContainsKey(id);
     public bool Craftable(uint id) => !IsCrystal(id) && HasRecipe(id);
+
+    /// <summary>Dá para comprar e vender no Market Board?</summary>
+    public bool Sellable(uint id) => GetItem(id) is { } it && it.ItemSearchCategory.RowId != 0 && !it.IsUntradable;
+
+    /// <summary>Itens que o personagem consegue craftar: tem o nível e, nas receitas de mestre, o livro. Null = sem personagem logado. Chamar na thread do jogo.</summary>
+    public HashSet<uint>? KnownRecipes()
+    {
+        if (!Plugin.PlayerState.IsLoaded) return null;
+        var levels = new int[JobAbbr.Length];
+        var jobs = Plugin.Data.GetExcelSheet<ClassJob>();
+        for (uint i = 0; i < levels.Length; i++)
+            if (jobs.GetRowOrDefault(8 + i) is { } job) levels[i] = Plugin.PlayerState.GetClassJobLevel(job);
+        return recipeByItem.Where(kv => levels[kv.Value.CraftType.RowId] >= RecipeLevel(kv.Key)
+            && (kv.Value.SecretRecipeBook.RowId == 0 || Plugin.Unlocks.IsRecipeUnlocked(kv.Value))).Select(kv => kv.Key).ToHashSet();
+    }
 
     public uint RecipeId(uint id) => recipeByItem.TryGetValue(id, out var r) ? r.RowId : 0;
     public int Yield(uint id) => recipeByItem.TryGetValue(id, out var r) ? Math.Max(1, (int)r.AmountResult) : 1;

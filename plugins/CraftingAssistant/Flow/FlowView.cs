@@ -36,7 +36,7 @@ public sealed class FlowView
     static string Gil(long g) => g >= 1_000_000 ? $"{g / 1_000_000.0:0.##}M" : g >= 10_000 ? $"{g / 1000.0:0.#}k" : g.ToString("N0");
 
     // o que, se mudar, invalida o cálculo
-    string Signature() => string.Join(",", List.Entries.Select(e => $"{e.ItemId}:{e.Quantity}:{(int)e.Kind}")) + $"|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}";
+    string Signature() => string.Join(",", List.Entries.Select(e => $"{e.ItemId}:{e.Quantity}:{(int)e.Kind}")) + $"|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}|{cfg.BuyIntermediates}";
     bool Stale => flow.Phase is FlowPhase.Ready or FlowPhase.Done or FlowPhase.Stopped && flow.Signature != Signature();
 
     // ===================== layout =====================
@@ -117,6 +117,9 @@ public sealed class FlowView
             if (Widgets.Toggle("fin", T("Count products I already have", "Descontar produtos que já tenho"), ref f)) cfg.UseFinalsFromStock = f;
             var n = cfg.UseIntermediatesFromStock;
             if (Widgets.Toggle("int", T("Use intermediates I already have", "Usar intermediários que já tenho"), ref n)) cfg.UseIntermediatesFromStock = n;
+            var c = cfg.BuyIntermediates;
+            if (Widgets.Toggle("cmp", T("Buy intermediates ready-made when cheaper", "Comprar intermediários prontos quando sair mais barato"), ref c,
+                    T("Compares buying each sub-component with crafting it. Bought ones may be NQ, which lowers the starting quality of HQ crafts.", "Compara comprar cada sub-componente com craftá-lo. Os comprados podem vir NQ, o que reduz a qualidade inicial de crafts HQ."))) cfg.BuyIntermediates = c;
         }
         if (stock.Retainers.Count == 0)
             Wrap(T("No retainer read yet: only your inventory will be counted. Open each one at the bell once.", "Nenhum retainer lido ainda: só o inventário vai ser contado. Abra cada um no sino uma vez."), Theme.Warning);
@@ -267,6 +270,9 @@ public sealed class FlowView
             : T($"{kinds} material(s) in total; {flow.ToBuy.Count} missing.", $"{kinds} material(is) no total; faltam {flow.ToBuy.Count}."), Theme.TextDim);
         if (p.AlreadyHave.Count > 0)
             Wrap(T("Already done: ", "Já prontos: ") + string.Join(", ", p.AlreadyHave.Select(kv => $"{kv.Value:N0}x {data.Name(kv.Key)}")), Theme.Success);
+        var ready = p.Buy.Where(p.TotalMaterials.ContainsKey).Select(data.Name).Order().ToList();
+        if (ready.Count > 0)
+            Wrap(T("Bought ready-made: ", "Comprados prontos: ") + string.Join(", ", ready) + (flow.Saved > 0 ? T($". Saves about {flow.Saved:N0} gil.", $". Economia de cerca de {flow.Saved:N0} gil.") : "."), Theme.Teal);
         if (flow.ToBuy.Count > 0 && Tree(T("What is missing", "O que falta") + $" ({flow.ToBuy.Count})", "miss"))
         {
             if (ImGui.BeginTable("##mt", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
@@ -294,6 +300,7 @@ public sealed class FlowView
         if (flow.Route is not { } r) { if (flow[Stage.Price] == StageState.Working) Widgets.Muted(flow.Message); return; }
 
         Widgets.FontText(Plugin.Fonts.Title, $"~{flow.TotalGil:N0} gil", Theme.Success);
+        Widgets.Muted(T("Includes the 5% Market Board tax.", "Já inclui a taxa de 5% do Market Board."));
         foreach (var (item, reason) in r.Skipped) Wrap($"{item.Qty:N0}x {item.Name}: {reason}", Theme.Warning);
 
         if (Tree(T("Price per item", "Preço por item"), "prices", true))
@@ -311,7 +318,7 @@ public sealed class FlowView
                 {
                     var npc = r.Vendor.FirstOrDefault(v => v.Item.Id == n.Id);
                     var mb = bought.GetValueOrDefault(n.Id);
-                    long cost = npc != null ? npc.Vendor.Price * n.Qty : mb?.Sum(b => b.Offer.Price * b.Offer.Qty) ?? 0;
+                    long cost = npc != null ? npc.Vendor.Price * n.Qty : mb?.Sum(b => b.Offer.Total) ?? 0;
                     long units = npc != null || mb == null ? n.Qty : mb.Sum(b => (long)b.Offer.Qty);
                     var where = npc != null ? $"NPC {npc.Vendor.NpcName}" : mb == null ? T("not on the route", "fora da rota") : string.Join(", ", mb.Select(b => b.Offer.World).Distinct());
                     ImGui.TableNextRow();
@@ -331,7 +338,7 @@ public sealed class FlowView
             for (int i = 0; i < r.Stops.Count; i++)
             {
                 var s = r.Stops[i];
-                Wrap($"{i + 1}. {s.World} ({s.Dc}): {T($"{s.Buys.Select(b => b.Item.Id).Distinct().Count()} item(s)", $"{s.Buys.Select(b => b.Item.Id).Distinct().Count()} item(ns)")}, {s.Buys.Sum(b => b.Offer.Price * b.Offer.Qty):N0} gil", Theme.TextDim);
+                Wrap($"{i + 1}. {s.World} ({s.Dc}): {T($"{s.Buys.Select(b => b.Item.Id).Distinct().Count()} item(s)", $"{s.Buys.Select(b => b.Item.Id).Distinct().Count()} item(ns)")}, {s.Buys.Sum(b => b.Offer.Total):N0} gil", Theme.TextDim);
             }
             ImGui.TreePop();
         }

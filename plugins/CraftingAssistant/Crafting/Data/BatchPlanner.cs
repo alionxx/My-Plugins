@@ -38,6 +38,10 @@ public sealed class BatchPlan
     public Dictionary<uint, long> Missing { get; } = new();
     /// <summary>Soma de materiais de todas as etapas.</summary>
     public Dictionary<uint, long> TotalMaterials { get; } = new();
+    /// <summary>Intermediários que serão comprados prontos em vez de craftados.</summary>
+    public IReadOnlySet<uint> Buy { get; init; } = new HashSet<uint>();
+    /// <summary>Se os intermediários que você já tem entram no plano.</summary>
+    public bool UsesOwnIntermediates { get; init; }
     public int SlotBudget { get; init; }
     public int CrystalBudget { get; init; }
     public string? Error { get; set; }
@@ -55,9 +59,9 @@ public static class BatchPlanner
     const int MaxDepth = 30;
 
     public static BatchPlan Build(IReadOnlyList<CraftEntry> entries, GameData data, Dictionary<uint, long> stock,
-                                  bool useFinals, bool useIntermediates, int slotBudget, int crystalBudget)
+                                  bool useFinals, bool useIntermediates, int slotBudget, int crystalBudget, IReadOnlySet<uint>? buy = null)
     {
-        var plan = new BatchPlan { SlotBudget = slotBudget, CrystalBudget = crystalBudget };
+        var plan = new BatchPlan { SlotBudget = slotBudget, CrystalBudget = crystalBudget, Buy = buy ?? new HashSet<uint>(), UsesOwnIntermediates = useIntermediates };
         // o que você já tem (inventário + retainers lidos); cada unidade só é usada uma vez
         var pool = new Dictionary<uint, long>(stock);
 
@@ -93,7 +97,7 @@ public static class BatchPlanner
         var targets = plan.Targets.OrderBy(kv => kv.Key).ToList();
         long maxUnits = targets.Max(t => t.Value);
         // estimativa inicial: cristais totais / limite
-        var whole = Expand(targets.ToDictionary(t => t.Key, t => t.Value), data, new Dictionary<uint, long>(pool));
+        var whole = Expand(targets.ToDictionary(t => t.Key, t => t.Value), data, new Dictionary<uint, long>(pool), 0, buy);
         long worstCrystal = whole.Materials.Where(kv => GameData.IsCrystal(kv.Key)).Select(kv => kv.Value).DefaultIfEmpty(0).Max();
         int k = (int)Math.Max(1, Math.Min(maxUnits, (worstCrystal + crystalBudget - 1) / Math.Max(1, crystalBudget)));
         // e pelos espaços: o pico da lista inteira dividido pelos espaços livres
@@ -101,7 +105,7 @@ public static class BatchPlanner
 
         for (; k <= maxUnits; k++)
         {
-            var trial = Split(targets, k, data, pool);
+            var trial = Split(targets, k, data, pool, buy);
             if (trial.All(b => Fits(b, slotBudget, crystalBudget)))
             {
                 plan.Batches.AddRange(trial);
@@ -112,7 +116,7 @@ public static class BatchPlanner
         {
             // nem uma unidade de cada por etapa cabe: monta uma etapa por unidade do maior e avisa
             plan.Error = T("Even split as much as possible, a step does not fit the limits. Free inventory space or lower the margin.", "Mesmo dividindo ao máximo, uma etapa não cabe nos limites. Libere espaço no inventário ou reduza a folga.");
-            plan.Batches.AddRange(Split(targets, (int)maxUnits, data, pool));
+            plan.Batches.AddRange(Split(targets, (int)maxUnits, data, pool, buy));
         }
 
         // 4) totais e o que falta no estoque
@@ -125,7 +129,7 @@ public static class BatchPlanner
         }
         foreach (var (id, q) in plan.TotalMaterials)
         {
-            if (data.Craftable(id)) continue;      // intermediários tirados do estoque já foram conferidos
+            if (data.Craftable(id) && !plan.Buy.Contains(id)) continue;      // intermediários tirados do estoque já foram conferidos
             var miss = q - stock.GetValueOrDefault(id);
             if (miss > 0) plan.Missing[id] = miss;
         }
@@ -133,7 +137,7 @@ public static class BatchPlanner
     }
 
     // divide cada produto em k partes iguais; as sobras da divisão vão para etapas diferentes (rodízio)
-    static List<Batch> Split(List<KeyValuePair<uint, long>> targets, int k, GameData data, Dictionary<uint, long> pool)
+    static List<Batch> Split(List<KeyValuePair<uint, long>> targets, int k, GameData data, Dictionary<uint, long> pool, IReadOnlySet<uint>? buy)
     {
         var parts = new List<Dictionary<uint, long>>();
         for (int i = 0; i < k; i++) parts.Add(new());
@@ -152,7 +156,7 @@ public static class BatchPlanner
         var list = new List<Batch>();
         foreach (var p in parts.Where(p => p.Count > 0))
         {
-            var b = Expand(p, data, batchPool, list.Count);
+            var b = Expand(p, data, batchPool, list.Count, buy);
             list.Add(b);
         }
         return list;
@@ -162,7 +166,7 @@ public static class BatchPlanner
         b.MaxCrystal <= crystalBudget && b.PeakSlots <= slotBudget;
 
     /// <summary>Árvore de materiais de uma etapa (estilo Teamcraft, rendimento arredondado uma vez por item).</summary>
-    public static Batch Expand(Dictionary<uint, long> outputs, GameData data, Dictionary<uint, long> pool, int index = 0)
+    public static Batch Expand(Dictionary<uint, long> outputs, GameData data, Dictionary<uint, long> pool, int index = 0, IReadOnlySet<uint>? buy = null)
     {
         var b = new Batch { Index = index };
         foreach (var (id, q) in outputs) b.Outputs[id] = q;
@@ -182,7 +186,7 @@ public static class BatchPlanner
             var need = demand.GetValueOrDefault(id);
             if (need <= 0) continue;
             bool isOutput = outputs.ContainsKey(id);
-            if (!data.Craftable(id))
+            if (!data.Craftable(id) || (!isOutput && buy?.Contains(id) == true))
             {
                 b.Materials[id] = b.Materials.GetValueOrDefault(id) + need;
                 continue;

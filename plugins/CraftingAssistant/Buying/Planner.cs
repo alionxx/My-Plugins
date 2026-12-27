@@ -151,7 +151,7 @@ public static class Planner
                 var v = vendorFor(n.Id);
                 if (v == null) continue;
                 var mb = Cheapest(scoped[n.Id].OrderBy(x => x.Price).ToList(), n.Qty);
-                long mbCost = mb?.cost ?? long.MaxValue;
+                long mbCost = mb is { } m ? MarketTax.WithBuyerTax(m.cost) : long.MaxValue;
                 if (v.Price * n.Qty <= mbCost) { vendorBuys.Add(new VendorBuy(n, v, mbCost)); needs.Remove(n); }
             }
 
@@ -236,7 +236,7 @@ public static class Planner
                 else { skipped.Add((n, Reason(n, st.Extra <= alt.Extra || !alt.Ok ? st : alt))); continue; }
             }
             else if (!st.Ok) { skipped.Add((n, Reason(n, st))); continue; }
-            foreach (var p in st.Picks) { buys.Add(new Buy(n, p)); total += p.Price * p.Qty; }
+            foreach (var p in st.Picks) { buys.Add(new Buy(n, p)); total += p.Total; }
         }
 
         var stops = buys.GroupBy(b => b.Offer.World)

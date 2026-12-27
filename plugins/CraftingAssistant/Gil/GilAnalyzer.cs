@@ -1,3 +1,5 @@
+using CraftingAssistant.Buying;
+
 namespace CraftingAssistant.Gil;
 
 /// <summary>Oferta à venda no mundo do jogador.</summary>
@@ -79,12 +81,8 @@ public sealed class GilResult
 /// </summary>
 public static class GilAnalyzer
 {
-    /// <summary>Taxa do Market Board: quem compra paga 5% a mais e quem vende recebe 5% a menos.</summary>
-    public const double Tax = 0.05;
+    const double Tax = MarketTax.Percent / 100.0;
     public static readonly int[] Days = { 1, 3, 5, 7, 30 };
-
-    public static long WithBuyerTax(long gil) => (long)Math.Ceiling(gil * (1 + Tax));
-    public static long AfterSaleTax(long price, long qty) => (long)Math.Floor(price * qty * (1 - Tax));
 
     public static GilResult Analyze(GilInput x)
     {
@@ -133,8 +131,8 @@ public static class GilAnalyzer
         r.CompetingSellers = rivals.Select(o => o.Seller).Distinct().Count();
 
         // ---------- lucro ----------
-        r.ProfitNow = AfterSaleTax(r.ListPrice, qty) - x.Cost;
-        r.ProfitExpected = AfterSaleTax(r.ExpectedPrice, qty) - x.Cost;
+        r.ProfitNow = MarketTax.AfterSale(r.ListPrice * qty) - x.Cost;
+        r.ProfitExpected = MarketTax.AfterSale(r.ExpectedPrice * qty) - x.Cost;
         r.Roi = x.Cost > 0 ? (double)r.ProfitExpected / x.Cost : r.ProfitExpected > 0 ? 10 : 0;
         r.BreakEven = (long)Math.Ceiling(x.Cost / (qty * (1 - Tax)));
         r.Cushion = r.ExpectedPrice > 0 ? 1 - (double)r.BreakEven / r.ExpectedPrice : 0;
