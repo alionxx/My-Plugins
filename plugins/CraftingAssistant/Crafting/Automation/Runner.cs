@@ -93,6 +93,7 @@ public sealed unsafe partial class Runner : IDisposable
         return left;
     }
 
+    bool guided;
     DateTime wait;
     DateTime Ms(double seconds)
     {
@@ -123,12 +124,13 @@ public sealed unsafe partial class Runner : IDisposable
         Phase = Phase.Idle; CurrentLabel = "";
     }
 
-    public void Start(int fromBatch = 0)
+    /// <summary>'guided': parte do fluxo Fazer tudo. Vai sozinho ao sino (a compra pode ter terminado longe) e sempre guarda as sobras.</summary>
+    public void Start(int fromBatch = 0, bool guided = false)
     {
         if (Plan == null || Plan.Batches.Count == 0 || Running || Plugin.BuyerBusy()) return;
         BatchIndex = Math.Clamp(fromBatch, 0, Plan.Batches.Count - 1);
         for (int i = 0; i < BatchIndex; i++) DoneBatches.Add(i);
-        StepIndex = 0; FinalSession = false; qsWarned = false;
+        StepIndex = 0; FinalSession = false; qsWarned = false; this.guided = guided;
         Paused = false; PauseRequested = false; pausedAt = null;
         StartedAt = DateTime.UtcNow;
         Note(T($"Starting at step {BatchIndex + 1} of {Plan.Batches.Count}.", $"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}."), LogKind.Good);
@@ -181,6 +183,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (Running || targets.Count == 0 || Plugin.BuyerBusy()) return;
         pullTargets.Clear();
         foreach (var (id, q) in targets) if (q > 0) pullTargets[id] = q;
+        guided = false;
         PullMode = true; savedElapsed = elapsedBefore;
         Paused = false; PauseRequested = false; pausedAt = null;
         StartedAt = DateTime.UtcNow;

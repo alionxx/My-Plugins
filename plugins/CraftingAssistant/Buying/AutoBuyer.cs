@@ -265,7 +265,7 @@ public unsafe partial class AutoBuyer : IDisposable
         Kind = kind;
         route = plan.Stops; replans = 0; replanTask = null; Summary = ""; closeTries = 0;
         yesAddon = null; yesAt = default; knownWorld = ""; Paused = PauseRequested = false; pausedTotal = TimeSpan.Zero;
-        resuming = false; Deposits = crystalDeposits = 0; dVendor = false;
+        resuming = false; Deposits = crystalDeposits = 0; dVendor = dRoute = false;
         crystalDepositsPlanned = plan.Deposits.Count;
         PlannedDeposits = crystalDepositsPlanned + (DryRun ? 0 : VendorTrips(plan.Vendor));
         Progress.Clear(); StopStatus.Clear(); BoughtOffers.Clear(); VendorStatus.Clear();
@@ -673,6 +673,15 @@ public unsafe partial class AutoBuyer : IDisposable
                 StartDeposit(g.Item.Id, have);
                 return;
             }
+        }
+
+        // sem espaço vazio nas bolsas o jogo recusa a compra: guarda nos retainers o que já foi comprado
+        else if (EmptySlots() == 0)
+        {
+            Plugin.Chat.Print(Loc.T("[TCBuy] Inventário cheio. Depositando nos retainers e voltando à rota."));
+            intended = null;
+            StartRouteDeposit();
+            return;
         }
 
         sub = Sub.Click;

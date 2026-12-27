@@ -56,11 +56,38 @@ public unsafe partial class AutoBuyer
 
     void StartVendorDeposit()
     {
-        dVendor = true; dMoved = 0; dStart = DateTime.UtcNow;
+        dVendor = true; dRoute = false; dMoved = 0; dStart = DateTime.UtcNow;
         dTrigger = vendors[vi].Item.Id;
         dIds = vendors.Take(vi + 1).Select(v => v.Item.Id).ToHashSet();
         ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
         wait = Ms(1);
+    }
+
+    // ---------- bolsas cheias no meio da rota do Market Board ----------
+    bool dRoute;                  // depósito de bolsas (dVendor) pedido pela rota: no fim volta ao mundo da parada
+
+    static int EmptySlots() => Slots(Bags).Count(s => s.Id == 0);
+
+    // Guarda nos retainers o que já foi comprado nesta execução e volta para a mesma etapa.
+    void StartRouteDeposit()
+    {
+        dVendor = dRoute = true; dMoved = 0; dStart = DateTime.UtcNow;
+        dTrigger = Cur.Item.Id;
+        dIds = Progress.Values.Where(p => p.Bought > 0 && !CrystalTracker.IsCrystal(p.Id)).Select(p => p.Id).ToHashSet();
+        CloseMb();
+        ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
+        resuming = true;
+        wait = Ms(1);
+    }
+
+    void RouteDepositDone(DateTime now)
+    {
+        if (EmptySlots() == 0)
+        { DepositFail(Loc.T("bolsas e retainers sem espaço; libere espaço para eu continuar comprando")); return; }
+        Deposits++;
+        Plugin.Chat.Print(Loc.T("[TCBuy] Depósito concluído. Voltando à rota."));
+        dVendor = dRoute = false; CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
+        State = Step.Travel; wait = Ms(1, WorldDelay);
     }
 
     string DepositName(uint id) => dVendor && Progress.TryGetValue(id, out var p) ? p.Name : CrystalTracker.NameOf(id);

@@ -2,6 +2,7 @@ using CraftingAssistant.Buying;
 using CraftingAssistant.Crafting.Automation;
 using CraftingAssistant.Crafting.Data;
 using CraftingAssistant.Crafting.UI;
+using CraftingAssistant.Flow;
 using CraftingAssistant.Planning;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -42,6 +43,7 @@ public sealed class Plugin : IDalamudPlugin
     readonly CrystalTracker crystals;
     readonly StockTracker stock;
     readonly BuyerView buyerView;
+    readonly FlowEngine flow;
     readonly MainWindow win;
     readonly List<string> commands = new();
 
@@ -63,15 +65,18 @@ public sealed class Plugin : IDalamudPlugin
         runner = new Runner(Cfg.Crafter, data, stock);
         var crafterView = new CrafterView(Cfg.Crafter, data, stock, runner);
 
-        win = new MainWindow(planner, buyer, buyerView, runner, crafterView);
+        flow = new FlowEngine(buyer, buyerView, runner, crafterView, data, stock, Cfg.Crafter);
+        var flowView = new FlowView(flow, planner, buyer, buyerView, runner, data, stock, Cfg.Crafter);
+
+        win = new MainWindow(flow, flowView, planner, buyer, buyerView, runner, crafterView);
         ws.AddWindow(win);
         ws.AddWindow(planner.AddItemWindow);
         PluginInterface.UiBuilder.Draw += ws.Draw;
         PluginInterface.UiBuilder.OpenMainUi += OpenMain;
         PluginInterface.UiBuilder.OpenConfigUi += win.OpenSettings;
 
-        AddCommand("/cassist", OnCommand, T("opens the window | plan, buy, craft or settings = opens that tab | buy or craft + pause, stop or dry = controls it",
-                                            "abre a janela | plan, buy, craft ou settings = abre a aba | buy ou craft + pause, stop ou dry = controla a execução"));
+        AddCommand("/cassist", OnCommand, T("opens the window | all, plan, buy, craft or settings = opens that tab | buy or craft + pause, stop or dry = controls it",
+                                            "abre a janela | tudo, plan, buy, craft ou settings = abre a aba | buy ou craft + pause, stop ou dry = controla a execução"));
         // comandos dos plugins antigos continuam valendo e abrem a aba certa
         AddCommand("/cplan", (_, _) => win.ToggleTab(Tab.Plan), T("opens the Plan tab", "abre a aba Planejar"));
         AddCommand("/craftplanner", (_, _) => win.ToggleTab(Tab.Plan));
@@ -101,6 +106,9 @@ public sealed class Plugin : IDalamudPlugin
         return Fonts.Body.Push();
     }
 
+    /// <summary>No mundo de origem (só nele o sino abre os seus retainers).</summary>
+    internal static bool OnHomeWorld => Objs.LocalPlayer is { } me && me.CurrentWorld.RowId == me.HomeWorld.RowId;
+
     // ---------- compra e craft usam os mesmos menus do jogo: só um trabalha por vez ----------
     internal static bool BuyerBusy() => Busy(buyer?.Active == true, T("Buying is in progress. Pause or stop it in the Buy tab before crafting.", "Há uma compra em andamento. Pause ou pare na aba Comprar antes de craftar."));
     internal static bool CrafterBusy() => Busy(runner?.Active == true, T("Crafting is in progress. Pause or stop it in the Craft tab before buying.", "Há um craft em andamento. Pause ou pare na aba Craftar antes de comprar."));
@@ -125,6 +133,7 @@ public sealed class Plugin : IDalamudPlugin
         var rest = parts.Length > 1 ? parts[1] : "";
         switch (parts.FirstOrDefault())
         {
+            case "all": case "tudo": win.ToggleTab(Tab.Flow); break;
             case "plan": win.ToggleTab(Tab.Plan); break;
             case "buy": BuyerCommand(rest); break;
             case "craft": CrafterCommand(rest); break;
@@ -184,6 +193,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= win.OpenSettings;
         ws.RemoveAllWindows();
         buyerView.FlushSave();   // passa os valores da tela para a configuração antes de salvar
+        flow.Dispose();
         runner?.Dispose(); runner = null;
         buyer?.Dispose(); buyer = null;
         stock.Dispose();

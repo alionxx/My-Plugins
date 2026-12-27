@@ -85,6 +85,13 @@ public sealed unsafe class StockTracker : IDisposable
         return d;
     }
 
+    /// <summary>Gil do personagem.</summary>
+    public static long Gil()
+    {
+        var im = InventoryManager.Instance();
+        return im == null ? 0 : im->GetGil();
+    }
+
     public static int FreeBagSlots()
     {
         var im = InventoryManager.Instance();

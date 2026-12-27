@@ -905,7 +905,7 @@ public class BuyerView
         _ => Loc.T("Executando")
     };
 
-    void StartRun()
+    public void StartRun()
     {
         if (plan == null) return;
         buyer.HomeDc = homeDc; buyer.HomeWorld = homeWorld;
@@ -1011,6 +1011,33 @@ public class BuyerView
     }
 
     // ===================== calculo =====================
+    /// <summary>Rota mais barata para 'list' com o servidor e os limites desta aba. Também usada pela aba Fazer tudo.</summary>
+    public async Task<PlanResult> PlanAsync(List<Need> list, Action<string> progress)
+    {
+        await Universalis.LoadMeta();
+        if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) throw new InvalidOperationException(Loc.F("DC '{0}' não encontrado.", homeDc));
+        var scope = crossDc ? region : homeDc;
+        var offers = AutoBuyer.WithoutWorlds(await Universalis.Fetch(scope, list), AutoBuyer.ParseWorlds(cfg.AvoidWorlds));
+        Func<uint, VendorOffer?>? vendorFor = null;
+        if (cfg.UseVendors)
+        {
+            progress(Loc.T("Procurando vendedores NPC..."));
+            var terr = Game.Territory;
+            vendorFor = id => CrystalTracker.IsCrystal(id) ? null : Vendors.Find(id, terr);
+        }
+        var p = Planner.Build(list, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend, vendorFor);
+        return p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
+    }
+
+    public bool HomeReady => homeDc != "" && homeWorld != "";
+    public string HomeLabel => HomeReady ? $"{homeWorld} ({homeDc})" : "";
+
+    /// <summary>Mostra nesta aba uma rota calculada pela aba Fazer tudo.</summary>
+    public void Adopt(PlanResult p, List<Need> list)
+    {
+        if (buyer.State == Step.Idle) SetPlan(p, list, RunKind.Items);
+    }
+
     void CalculateItems() => _ = Task.Run(async () =>
     {
         loading = true; planKind = RunKind.Items;
@@ -1018,19 +1045,7 @@ public class BuyerView
         {
             status = Loc.T("Consultando Universalis...");
             var parsed = TeamcraftParser.Parse(input, Plugin.Data.GetExcelSheet<Item>());
-            await Universalis.LoadMeta();
-            if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) { status = Loc.F("DC '{0}' não encontrado.", homeDc); return; }
-            var scope = crossDc ? region : homeDc;
-            var offers = AutoBuyer.WithoutWorlds(await Universalis.Fetch(scope, parsed), AutoBuyer.ParseWorlds(cfg.AvoidWorlds));
-            Func<uint, VendorOffer?>? vendorFor = null;
-            if (cfg.UseVendors)
-            {
-                status = Loc.T("Procurando vendedores NPC...");
-                var terr = Game.Territory;
-                vendorFor = id => CrystalTracker.IsCrystal(id) ? null : Vendors.Find(id, terr);
-            }
-            var p = Planner.Build(parsed, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend, vendorFor);
-            p = p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
+            var p = await PlanAsync(parsed, s => status = s);
             SetPlan(p, parsed, RunKind.Items);
             status = Loc.F("{0} itens lidos: {1} servidores, {2} no vendedor, {3} fora do plano.", parsed.Count, p.Stops.Count, p.Vendor.Count, p.Skipped.Count);
             page = Page.Route;

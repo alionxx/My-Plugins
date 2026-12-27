@@ -22,7 +22,7 @@ public unsafe partial class AutoBuyer
 
     void StartDeposit(uint trigger, int have)
     {
-        dVendor = false; dTrigger = trigger; dTriggerHave = have;
+        dVendor = dRoute = false; dTrigger = trigger; dTriggerHave = have;
         dIds = Progress.Keys.Where(CrystalTracker.IsCrystal).ToHashSet();
         CloseMb();
         ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
@@ -141,7 +141,7 @@ public unsafe partial class AutoBuyer
             {
                 CurrentLabel = Loc.T("Indo ao sino de retainer (pousada do mundo de origem)");
                 var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
-                if (bell != null && Game.Dist(bell.Position) < 4.5f) { ds = DSub.Interact; break; }
+                if (bell != null && Game.Dist(bell.Position) < 4.5f && Plugin.OnHomeWorld) { ds = DSub.Interact; break; }
                 cmd("/li binn");
                 dT0 = now; ds = DSub.WaitBell; wait = now.AddSeconds(4); break;
             }
@@ -149,7 +149,7 @@ public unsafe partial class AutoBuyer
             case DSub.WaitBell:
             {
                 var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
-                if (bell != null && Game.Dist(bell.Position) < 4.5f && !Game.LifestreamBusy) { knownWorld = ""; ds = DSub.Interact; wait = now.AddSeconds(1); break; }
+                if (bell != null && Game.Dist(bell.Position) < 4.5f && Plugin.OnHomeWorld && !Game.LifestreamBusy) { knownWorld = ""; ds = DSub.Interact; wait = now.AddSeconds(1); break; }
                 if (!Game.LifestreamBusy && now - dT0 > TimeSpan.FromSeconds(30))
                 {
                     if (++dTries >= 3) { DepositFail(Loc.T("não cheguei ao sino (o Lifestream /li binn não terminou)")); return; }
@@ -340,6 +340,7 @@ public unsafe partial class AutoBuyer
             {
                 var list = Game.ReadyAddon("RetainerList");
                 if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
+                if (dRoute) { RouteDepositDone(now); break; }
                 if (dVendor) { VendorDepositDone(now); break; }
                 int have = crystals.LiveInventory(dTrigger);
                 if (have >= dTriggerHave && dTriggerHave > 0 && !DryRun)
