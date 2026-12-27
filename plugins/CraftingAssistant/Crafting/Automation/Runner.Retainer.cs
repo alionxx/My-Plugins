@@ -41,7 +41,7 @@ public sealed unsafe partial class Runner
         // produtos de qualquer etapa vão para os retainers
         foreach (var b in Plan!.Batches) foreach (var id in b.Outputs.Keys) depositIds.Add(id);
         // sobras: materiais e intermediários do plano que a etapa atual não usa
-        if (cfg.DepositLeftovers || final)
+        if (cfg.DepositLeftovers || guided || final)
             foreach (var b in Plan.Batches)
             {
                 foreach (var id in b.Materials.Keys) if (!GameData.IsCrystal(id)) depositIds.Add(id);
@@ -94,8 +94,9 @@ public sealed unsafe partial class Runner
                 if (SafePoint()) return;
                 if (DryRun) { DryBell(); return; }
                 var bell = Game.NearestBell();
-                if (bell != null && Game.Dist(bell.Position) < 4.5f) { rs = RSub.Interact; break; }
-                if (!cfg.UseLifestreamBell) { BellFail(T("stand near a summoning bell (or turn on \"Go to a bell with Lifestream\" in Settings)", "fique perto de um sino de retainer (ou ligue \"Ir ao sino com Lifestream\" nas Configurações)")); return; }
+                // em outro mundo o sino não dá acesso aos seus retainers: volta para casa
+                if (bell != null && Game.Dist(bell.Position) < 4.5f && Plugin.OnHomeWorld) { rs = RSub.Interact; break; }
+                if (!cfg.UseLifestreamBell && !guided) { BellFail(T("stand near a summoning bell (or turn on \"Go to a bell with Lifestream\" in Settings)", "fique perto de um sino de retainer (ou ligue \"Ir ao sino com Lifestream\" nas Configurações)")); return; }
                 Plugin.Cmd.ProcessCommand("/li binn");
                 rT0 = now; rs = RSub.WaitBell; wait = now.AddSeconds(4); break;
             }
@@ -103,7 +104,7 @@ public sealed unsafe partial class Runner
             case RSub.WaitBell:
             {
                 var bell = Game.NearestBell();
-                if (bell != null && Game.Dist(bell.Position) < 4.5f && !Game.LifestreamBusy) { rs = RSub.Interact; wait = now.AddSeconds(1); break; }
+                if (bell != null && Game.Dist(bell.Position) < 4.5f && Plugin.OnHomeWorld && !Game.LifestreamBusy) { rs = RSub.Interact; wait = now.AddSeconds(1); break; }
                 if (!Game.LifestreamBusy && now - rT0 > TimeSpan.FromSeconds(30))
                 {
                     if (++rTries >= 3) { BellFail(T("did not reach the bell (Lifestream's /li binn did not finish)", "não cheguei ao sino (o /li binn do Lifestream não terminou)")); return; }

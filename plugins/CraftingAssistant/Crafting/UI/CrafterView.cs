@@ -29,6 +29,7 @@ public class CrafterView
     BatchPlan? plan;
     string planSig = "";
     volatile Tuple<BatchPlan, string>? pendingBox;
+    bool adopted;   // plano vindo da aba Fazer tudo: não depende da lista desta aba
 
     static float S => Theme.Scale;
 
@@ -85,7 +86,7 @@ public class CrafterView
         if (pendingBox is { } pb && !runner.Running)
         {
             pendingBox = null;
-            plan = pb.Item1; planSig = pb.Item2; startFrom = 0;
+            plan = pb.Item1; planSig = pb.Item2; startFrom = 0; adopted = false;
             runner.SetPlan(plan);
         }
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
@@ -128,7 +129,7 @@ public class CrafterView
     }
 
     // ===================== barra lateral =====================
-    bool PlanStale => plan != null && planSig != PlanInputsSig() && !runner.Running;
+    bool PlanStale => plan != null && !adopted && planSig != PlanInputsSig() && !runner.Running;
 
     // o que muda o resultado do cálculo: a lista e os checks de estoque
     string PlanInputsSig() => $"{EntriesSig()}|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}";
@@ -520,8 +521,17 @@ public class CrafterView
             .ToList();
 
     // ===================== cálculo =====================
-    int SlotBudget() => Math.Max(1, (cfg.UseLiveFreeSlots && Plugin.Client.IsLoggedIn ? StockTracker.FreeBagSlots() : 140) - cfg.ReserveSlots);
-    int CrystalBudget() => Math.Max(1, cfg.CrystalCap - cfg.CrystalMargin);
+    /// <summary>Mostra (e deixa pronto para rodar) um plano calculado pela aba Fazer tudo.</summary>
+    public void Adopt(BatchPlan p)
+    {
+        if (runner.Running) return;
+        pendingBox = null;
+        plan = p; adopted = true; startFrom = 0;
+        runner.SetPlan(p);
+    }
+
+    public int SlotBudget() => Math.Max(1, (cfg.UseLiveFreeSlots && Plugin.Client.IsLoggedIn ? StockTracker.FreeBagSlots() : 140) - cfg.ReserveSlots);
+    public int CrystalBudget() => Math.Max(1, cfg.CrystalCap - cfg.CrystalMargin);
 
     void Calculate()
     {

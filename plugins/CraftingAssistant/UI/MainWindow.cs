@@ -2,6 +2,7 @@ using System.Numerics;
 using CraftingAssistant.Buying;
 using CraftingAssistant.Crafting.Automation;
 using CraftingAssistant.Crafting.UI;
+using CraftingAssistant.Flow;
 using CraftingAssistant.Planning;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -9,11 +10,13 @@ using Dalamud.Interface.Windowing;
 
 namespace CraftingAssistant.UI;
 
-public enum Tab { Plan, Buy, Craft, Settings }
+public enum Tab { Flow, Plan, Buy, Craft, Settings }
 
-/// <summary>Janela única do plugin: barra do topo com as abas Planejar, Comprar e Craftar, e a tela da aba escolhida embaixo.</summary>
+/// <summary>Janela única do plugin: barra do topo com as abas Fazer tudo, Planejar, Comprar e Craftar, e a tela da aba escolhida embaixo.</summary>
 public sealed class MainWindow : Window
 {
+    readonly FlowEngine flow;
+    readonly FlowView flowView;
     readonly PlannerModule planner;
     readonly AutoBuyer buyer;
     readonly BuyerView buyerView;
@@ -21,14 +24,16 @@ public sealed class MainWindow : Window
     readonly CrafterView crafterView;
     readonly SettingsPage settings;
 
-    Tab tab = Tab.Plan;
+    Tab tab = Tab.Flow;
     IDisposable? bodyFont;
 
     static float S => Theme.Scale;
 
-    public MainWindow(PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
+    public MainWindow(FlowEngine flow, FlowView flowView, PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
         : base("Crafting Assistant###CraftingAssistant", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
+        this.flow = flow; this.flowView = flowView;
+        flowView.OpenTab = t => tab = t;
         this.planner = planner; this.buyer = buyer; this.buyerView = buyerView; this.runner = runner; this.crafterView = crafterView;
         settings = new SettingsPage(planner.View, buyerView, crafterView);
         Size = new Vector2(1100, 780);
@@ -67,6 +72,7 @@ public sealed class MainWindow : Window
         {
             switch (tab)
             {
+                case Tab.Flow: flowView.Draw(); break;
                 case Tab.Plan: planner.View.Draw(); break;
                 case Tab.Buy: buyerView.Draw(); break;
                 case Tab.Craft: crafterView.Draw(); break;
@@ -119,8 +125,10 @@ public sealed class MainWindow : Window
         {
             var (buyText, buyColor) = RunBadge(buyer.State != Step.Idle, buyer.Paused || buyer.PauseRequested);
             var (craftText, craftColor) = RunBadge(runner.Running, runner.Paused || runner.PauseRequested);
+            var (flowText, flowColor) = RunBadge(flow.Running, flow.Paused);
             var items = new List<(FontAwesomeIcon, string, string?, Vector4)>
             {
+                (FontAwesomeIcon.Magic, T("Do it all", "Fazer tudo"), flowText, flowColor),
                 (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, Theme.TextDim),
                 (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), buyText, buyColor),
                 (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), craftText, craftColor),
