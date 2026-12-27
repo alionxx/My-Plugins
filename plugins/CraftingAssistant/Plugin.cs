@@ -3,6 +3,7 @@ using CraftingAssistant.Crafting.Automation;
 using CraftingAssistant.Crafting.Data;
 using CraftingAssistant.Crafting.UI;
 using CraftingAssistant.Flow;
+using CraftingAssistant.Gil;
 using CraftingAssistant.Planning;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -68,15 +69,17 @@ public sealed class Plugin : IDalamudPlugin
         flow = new FlowEngine(buyer, buyerView, runner, crafterView, data, stock, Cfg.Crafter);
         var flowView = new FlowView(flow, planner, buyer, buyerView, runner, data, stock, Cfg.Crafter);
 
-        win = new MainWindow(flow, flowView, planner, buyer, buyerView, runner, crafterView);
+        var gilView = new GilView(new GilService(buyerView, data, stock), planner, buyerView, data, Cfg.Crafter);
+
+        win = new MainWindow(flow, flowView, gilView, planner, buyer, buyerView, runner, crafterView);
         ws.AddWindow(win);
         ws.AddWindow(planner.AddItemWindow);
         PluginInterface.UiBuilder.Draw += ws.Draw;
         PluginInterface.UiBuilder.OpenMainUi += OpenMain;
         PluginInterface.UiBuilder.OpenConfigUi += win.OpenSettings;
 
-        AddCommand("/cassist", OnCommand, T("opens the window | all, plan, buy, craft or settings = opens that tab | buy or craft + pause, stop or dry = controls it",
-                                            "abre a janela | tudo, plan, buy, craft ou settings = abre a aba | buy ou craft + pause, stop ou dry = controla a execução"));
+        AddCommand("/cassist", OnCommand, T("opens the window | all, plan, buy, craft, gil or settings = opens that tab | buy or craft + pause, stop or dry = controls it",
+                                            "abre a janela | tudo, plan, buy, craft, gil ou settings = abre a aba | buy ou craft + pause, stop ou dry = controla a execução"));
         // comandos dos plugins antigos continuam valendo e abrem a aba certa
         AddCommand("/cplan", (_, _) => win.ToggleTab(Tab.Plan), T("opens the Plan tab", "abre a aba Planejar"));
         AddCommand("/craftplanner", (_, _) => win.ToggleTab(Tab.Plan));
@@ -134,6 +137,7 @@ public sealed class Plugin : IDalamudPlugin
         switch (parts.FirstOrDefault())
         {
             case "all": case "tudo": win.ToggleTab(Tab.Flow); break;
+            case "gil": win.ToggleTab(Tab.Gil); break;
             case "plan": win.ToggleTab(Tab.Plan); break;
             case "buy": BuyerCommand(rest); break;
             case "craft": CrafterCommand(rest); break;

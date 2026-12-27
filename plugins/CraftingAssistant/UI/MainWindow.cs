@@ -3,6 +3,7 @@ using CraftingAssistant.Buying;
 using CraftingAssistant.Crafting.Automation;
 using CraftingAssistant.Crafting.UI;
 using CraftingAssistant.Flow;
+using CraftingAssistant.Gil;
 using CraftingAssistant.Planning;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -10,13 +11,14 @@ using Dalamud.Interface.Windowing;
 
 namespace CraftingAssistant.UI;
 
-public enum Tab { Flow, Plan, Buy, Craft, Settings }
+public enum Tab { Flow, Plan, Buy, Craft, Gil, Settings }
 
-/// <summary>Janela única do plugin: barra do topo com as abas Fazer tudo, Planejar, Comprar e Craftar, e a tela da aba escolhida embaixo.</summary>
+/// <summary>Janela única do plugin: barra do topo com as abas Fazer tudo, Planejar, Comprar, Craftar e Gil Making, e a tela da aba escolhida embaixo.</summary>
 public sealed class MainWindow : Window
 {
     readonly FlowEngine flow;
     readonly FlowView flowView;
+    readonly GilView gilView;
     readonly PlannerModule planner;
     readonly AutoBuyer buyer;
     readonly BuyerView buyerView;
@@ -29,11 +31,13 @@ public sealed class MainWindow : Window
 
     static float S => Theme.Scale;
 
-    public MainWindow(FlowEngine flow, FlowView flowView, PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
+    public MainWindow(FlowEngine flow, FlowView flowView, GilView gilView, PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
         : base("Crafting Assistant###CraftingAssistant", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.flow = flow; this.flowView = flowView;
         flowView.OpenTab = t => tab = t;
+        this.gilView = gilView;
+        gilView.OpenTab = t => tab = t;
         this.planner = planner; this.buyer = buyer; this.buyerView = buyerView; this.runner = runner; this.crafterView = crafterView;
         settings = new SettingsPage(planner.View, buyerView, crafterView);
         Size = new Vector2(1100, 780);
@@ -76,6 +80,7 @@ public sealed class MainWindow : Window
                 case Tab.Plan: planner.View.Draw(); break;
                 case Tab.Buy: buyerView.Draw(); break;
                 case Tab.Craft: crafterView.Draw(); break;
+                case Tab.Gil: gilView.Draw(); break;
                 case Tab.Settings: settings.Draw(); break;
             }
         }
@@ -132,6 +137,7 @@ public sealed class MainWindow : Window
                 (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, Theme.TextDim),
                 (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), buyText, buyColor),
                 (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), craftText, craftColor),
+                (FontAwesomeIcon.Coins, "Gil Making", null, Theme.TextDim),
             };
             var selected = tab == Tab.Settings ? -1 : (int)tab;
             if (Widgets.Segmented("mainTabs", items, ref selected)) tab = (Tab)selected;
