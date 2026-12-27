@@ -33,21 +33,25 @@ public sealed record PriceSummary(PriceSide Nq, PriceSide Hq)
 /// </summary>
 public static class GilHunter
 {
-    public const int Finalists = 36;
-    const double MinPerDay = 0.3;     // menos que isso é uma venda a cada 3 dias ou mais
+    public const int Finalists = 60;
+    const double MinPerDay = 0.1;     // menos que isso é uma venda a cada 10 dias ou mais
 
-    public sealed record Candidate(uint Id, bool Hq, double PerDay);
+    public sealed record Candidate(uint Id, EntryKind Kind, bool Hq, double PerDay);
+
+    /// <summary>O que entra direto no produto: ingredientes da receita ou tudo o que o projeto do workshop pede.</summary>
+    static IEnumerable<(uint ItemId, int Amount)> Parts(uint id, EntryKind kind, GameData data) => kind == EntryKind.Workshop ? data.WorkshopSupplies(id) : data.Ingredients(id);
 
     /// <summary>Todos os itens cujo preço é preciso: os produtos e tudo o que entra neles.</summary>
-    public static HashSet<uint> WithIngredients(IEnumerable<uint> products, GameData data)
+    public static HashSet<uint> WithIngredients(IEnumerable<(uint Id, EntryKind Kind)> products, GameData data)
     {
-        var all = new HashSet<uint>(); var stack = new Stack<uint>(products);
+        var all = products.Select(p => p.Id).ToHashSet(); var seen = new HashSet<uint>();
+        var stack = new Stack<uint>(products.SelectMany(p => Parts(p.Id, p.Kind, data)).Select(p => p.ItemId));
         while (stack.TryPop(out var id))
-            if (all.Add(id)) foreach (var (child, _) in data.Ingredients(id)) stack.Push(child);
+            if (seen.Add(id)) { all.Add(id); foreach (var (child, _) in data.Ingredients(id)) stack.Push(child); }
         return all;
     }
 
-    public static List<Candidate> Shortlist(IEnumerable<uint> products, GameData data, IReadOnlyDictionary<uint, PriceSummary> prices,
+    public static List<Candidate> Shortlist(IEnumerable<(uint Id, EntryKind Kind)> products, GameData data, IReadOnlyDictionary<uint, PriceSummary> prices,
         Func<uint, long?> npc, IReadOnlySet<uint>? known, bool quickSynth, long budget)
     {
         var memo = new Dictionary<uint, double>();
@@ -60,24 +64,23 @@ public static class GilHunter
             double best = double.PositiveInfinity;
             if (prices.TryGetValue(id, out var p) && p.BuyPrice is { } buy) best = MarketTax.WithBuyerTax((long)Math.Ceiling(buy));
             if (npc(id) is { } n) best = Math.Min(best, n);
-            if (data.Craftable(id) && known?.Contains(id) != false) best = Math.Min(best, Craft(id));
+            if (data.Craftable(id) && known?.Contains(id) != false) best = Math.Min(best, Craft(id, EntryKind.Recipe));
             return memo[id] = best;
         }
-        double Craft(uint id) => data.Ingredients(id).Sum(x => Unit(x.ItemId) * x.Amount) / data.Yield(id);
+        double Craft(uint id, EntryKind kind) => Parts(id, kind, data).Sum(x => Unit(x.ItemId) * x.Amount) / (kind == EntryKind.Workshop ? 1 : data.Yield(id));
 
         var found = new List<Candidate>();
-        foreach (var id in products)
+        foreach (var (id, kind) in products)
         {
             if (!prices.TryGetValue(id, out var p)) continue;
             bool hq = !quickSynth && data.GetItem(id)?.CanBeHq == true;
             var side = hq ? p.Hq : p.Nq;
             if (side.PerDay < MinPerDay || side.SellPrice is not { } sell) continue;
-            double cost = Craft(id);
+            double cost = Craft(id, kind);
             if (double.IsInfinity(cost) || cost <= 0 || (budget > 0 && cost > budget)) continue;
             double profit = sell * (1 - MarketTax.Percent / 100.0) - cost;
             if (profit < cost * 0.05) continue;
-            double units = Math.Min(side.PerDay, budget > 0 ? budget / cost : double.MaxValue);
-            found.Add(new Candidate(id, hq, profit * units));
+            found.Add(new Candidate(id, kind, hq, profit * side.PerDay));
         }
         return found.OrderByDescending(c => c.PerDay).Take(Finalists).ToList();
     }

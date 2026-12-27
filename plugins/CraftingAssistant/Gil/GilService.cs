@@ -9,8 +9,8 @@ namespace CraftingAssistant.Gil;
 /// <summary>Um material (ou grupo) do custo.</summary>
 public sealed record CostLine(uint ItemId, long Units, long Needed, long Gil, string Where, bool Missing);
 
-/// <summary>Resultado para uma quantidade, com a rota de compra real.</summary>
-public sealed record QtyPoint(int Qty, long Cost, long Profit, double Days, double PerDay, int Safety, Verdict Verdict);
+/// <summary>Comprar material para 'Qty' unidades de cada vez, com a rota de compra real.</summary>
+public sealed record QtyPoint(int Qty, long Invested, double UnitCost, double UnitProfit, double Days);
 
 public sealed class GilReport
 {
@@ -26,8 +26,10 @@ public sealed class GilReport
     public List<uint> BoughtReady { get; init; } = new();
     public long Saved { get; init; }
     public List<QtyPoint> Curve { get; init; } = new();
-    /// <summary>Menor quantidade que chega perto do melhor lucro por dia (null = nenhuma compensa).</summary>
-    public int? BestQty { get; init; }
+    /// <summary>Crafts para fazer uma unidade, contando os intermediários.</summary>
+    public double CraftsPerUnit { get; init; }
+    /// <summary>Crafts por dia para repor o que você vende.</summary>
+    public double CraftsPerDay => CraftsPerUnit * Result.YourPerDay;
     /// <summary>Falso se falta nível ou livro para craftar este item.</summary>
     public bool CanCraft { get; init; } = true;
     public DateTime At { get; } = DateTime.Now;
@@ -37,8 +39,7 @@ public sealed class GilReport
 public sealed class GilService
 {
     static readonly int[] Steps = { 1, 2, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, 99, 150, 200, 300, 500, 999 };
-    const int CurveDays = 7;            // não sugere mais do que o mundo compra em uma semana
-    const double NearBest = 0.9;        // prefere menos unidades se já rendem 90% do melhor lucro por dia
+    const int RestockDays = 7;          // a conta supõe repor os materiais uma vez por semana
 
     readonly BuyerView buyer; readonly GameData data; readonly StockTracker stock; readonly CrafterConfig crafter;
     readonly ConcurrentQueue<Action> results = new();   // aplicado no desenho da tela (thread do jogo)
@@ -63,14 +64,14 @@ public sealed class GilService
     public bool Sellable(uint id) => data.Sellable(id);
     public bool CanBeHq(uint id) => data.GetItem(id)?.CanBeHq ?? false;
 
-    sealed record Item(uint Id, EntryKind Kind, int Qty, bool Hq);
+    sealed record Item(uint Id, EntryKind Kind, bool Hq);
 
     // tudo o que é lido do jogo, antes de sair da thread dele
     sealed record Context(bool UseStock, Dictionary<uint, long> Owned, HashSet<string> Mine, string World, HashSet<uint>? Known, bool Compare)
     {
         public long Budget { get; init; }
-        /// <summary>Troca a quantidade pedida pela ideal.</summary>
-        public bool PickBest { get; init; }
+        /// <summary>Só o necessário para o ranking: sem comparar tamanhos de compra nem o item pronto.</summary>
+        public bool Quick { get; init; }
     }
 
     Context Read(bool useStock) => new(useStock, useStock ? stock.Totals() : new(), stock.Retainers.Values.Select(r => r.Name).Where(n => n != "").ToHashSet(),
@@ -90,7 +91,7 @@ public sealed class GilService
         Reports.Add(rep);
     }
 
-    public void Analyze(IReadOnlyList<(uint Id, EntryKind Kind, int Qty, bool Hq)> items, bool useStock)
+    public void Analyze(IReadOnlyList<(uint Id, EntryKind Kind, bool Hq)> items, bool useStock)
     {
         if (Busy || items.Count == 0) return;
         Begin(false);
@@ -105,35 +106,36 @@ public sealed class GilService
                 results.Enqueue(() => Status = prefix + T("Analyzing ", "Analisando ") + data.Name(it.Id) + "...");
                 try
                 {
-                    var rep = await Run(new Item(it.Id, it.Kind, it.Qty, it.Hq), ctx);
+                    var rep = await Run(new Item(it.Id, it.Kind, it.Hq), ctx);
                     results.Enqueue(() => { Add(rep); Current = rep; });
                 }
                 catch (Exception e) { failed++; error = e.Message; Plugin.Log.Error(e, "Crafting Assistant: análise de gil"); }
             }
             // lista inteira: mostra a melhor no fim
-            results.Enqueue(() => { if (items.Count > 1 && Reports.Count > 0) Current = Reports.OrderByDescending(Rank).First(); });
+            results.Enqueue(() => { if (items.Count > 1 && Reports.Count > 0) Current = Ranked.First(); });
             End(failed == 0 ? "" : T($"{failed} item(s) could not be analyzed: ", $"{failed} item(ns) não puderam ser analisados: ") + error, failed > 0);
         });
     }
 
-    /// <summary>Receitas que o caçador olha com esses filtros. Null = sem personagem logado.</summary>
-    public List<uint>? HuntPool(int jobMask, int minLevel) => data.KnownRecipes() is { } known ? Pool(known, jobMask, minLevel) : null;
+    List<(uint Id, EntryKind Kind)> Pool(IReadOnlySet<uint> known, int jobMask, int minLevel, bool workshop)
+    {
+        var pool = known.Where(id => (jobMask >> data.Job(id) & 1) != 0 && data.RecipeLevel(id) >= minLevel && data.Sellable(id)).Select(id => (id, EntryKind.Recipe)).ToList();
+        if (workshop) pool.AddRange(data.Searchable.Where(e => e.Kind == EntryKind.Workshop && data.Sellable(e.ItemId)).Select(e => (e.ItemId, e.Kind)));
+        return pool;
+    }
 
-    List<uint> Pool(IReadOnlySet<uint> known, int jobMask, int minLevel) =>
-        known.Where(id => (jobMask >> data.Job(id) & 1) != 0 && data.RecipeLevel(id) >= minLevel && data.Sellable(id)).ToList();
-
-    /// <summary>Procura, entre as receitas que você sabe fazer, as que mais rendem gil.</summary>
-    public void Hunt(int jobMask, int minLevel, long budget)
+    /// <summary>Procura, entre as receitas que você sabe fazer e os projetos do workshop, as que mais rendem gil.</summary>
+    public void Hunt(int jobMask, int minLevel, long budget, bool workshop)
     {
         if (Busy) return;
-        var ctx = Read(false) with { Budget = budget, PickBest = true };
+        var ctx = Read(false) with { Budget = budget, Quick = true };
         if (ctx.Known == null) { Status = T("Log in with your character first.", "Entre com o seu personagem primeiro."); Failed = true; return; }
-        var pool = Pool(ctx.Known, jobMask, minLevel);
+        var pool = Pool(ctx.Known, jobMask, minLevel, workshop);
         if (pool.Count == 0) { Status = T("None of your recipes match these filters.", "Nenhuma receita sua passa nesses filtros."); Failed = true; return; }
         StartHunt(ctx, pool);
     }
 
-    void StartHunt(Context ctx, List<uint> pool)
+    void StartHunt(Context ctx, List<(uint Id, EntryKind Kind)> pool)
     {
         Begin(true);
         var stop = cancel!.Token; var quick = crafter.QuickSynth; var npc = buyer.NpcPrice(Game.Territory);
@@ -152,8 +154,8 @@ public sealed class GilService
                 {
                     try
                     {
-                        var rep = await Run(new Item(c.Id, EntryKind.Recipe, 1, c.Hq), ctx);
-                        if (rep.Result.Verdict >= Verdict.Caution) { Interlocked.Increment(ref good); results.Enqueue(() => Add(rep)); }
+                        var rep = await Run(new Item(c.Id, c.Kind, c.Hq), ctx);
+                        if (rep.Result.Verdict >= Verdict.Caution && (ctx.Budget <= 0 || rep.Result.Invested <= ctx.Budget)) { Interlocked.Increment(ref good); results.Enqueue(() => Add(rep)); }
                     }
                     catch (Exception e) { Interlocked.Increment(ref failed); Plugin.Log.Error(e, "Crafting Assistant: caçador"); }
                     int n = Interlocked.Increment(ref done);
@@ -168,8 +170,8 @@ public sealed class GilService
         });
     }
 
-    /// <summary>Ordem do ranking: primeiro o veredito, depois o lucro por dia.</summary>
-    public static double Rank(GilReport r) => (int)r.Result.Verdict * 1e12 + Math.Clamp(r.Result.GilPerDay, -1e11, 1e11);
+    /// <summary>O que mais rende gil por dia primeiro; os sem dados confiáveis ficam no fim.</summary>
+    public IEnumerable<GilReport> Ranked => Reports.OrderByDescending(r => r.Result.Verdict != Verdict.Unknown).ThenByDescending(r => r.Result.GilPerDay);
 
     // receita que rende várias unidades: o que sai a mais também é vendido
     int Round(Item it, int qty) { if (it.Kind != EntryKind.Recipe) return qty; var y = data.Yield(it.Id); return (qty + y - 1) / y * y; }
@@ -177,9 +179,9 @@ public sealed class GilService
     async Task<GilReport> Run(Item it, Context ctx)
     {
         var market = await Universalis.Market(ctx.World, it.Id);
-        GilResult Result(int qty, long cost, long? used, bool complete) => GilAnalyzer.Analyze(new GilInput
+        GilResult Result(int qty, long cost, long invested, bool complete) => GilAnalyzer.Analyze(new GilInput
         {
-            Qty = qty, Hq = it.Hq, Cost = cost, UsedCost = used, CostComplete = complete, Market = market, MyRetainers = ctx.Mine,
+            Qty = qty, Hq = it.Hq, Cost = cost, Invested = invested, CostComplete = complete, Market = market, MyRetainers = ctx.Mine,
         });
         // os mesmos materiais e a mesma rota da aba Fazer tudo (limites enormes = uma etapa só)
         CraftRequest Request(int qty)
@@ -189,50 +191,62 @@ public sealed class GilService
             { Compare = ctx.Compare, CannotCraft = ctx.Compare ? MakeOrBuy.CannotCraft(entries, data, ctx.Known) : new HashSet<uint>() };
         }
 
-        // ---------- quantidade ideal ----------
-        int qty = Round(it, it.Qty);
-        int most = Round(it, (int)Math.Clamp(Math.Ceiling(Result(1, 0, null, true).UnitsPerDay * CurveDays), 1, Steps[^1]));
+        // ---------- tamanho da compra ----------
+        // o custo por unidade é o de repor uma semana das suas vendas: é uma fonte de gil constante, não um lote só
+        int week = Round(it, (int)Math.Clamp(Math.Ceiling(Result(1, 0, 0, true).YourPerDay * RestockDays), 1, Steps[^1]));
         // busca de uma vez as ofertas para a maior quantidade; as rotas abaixo aproveitam
-        var biggest = Request(Math.Max(most, qty)).Build(data, null);
+        var biggest = Request(week).Build(data, null);
         await buyer.PricesAsync(FlowEngine.BuyList(biggest, ctx.Owned, data).Concat(ctx.Compare ? MakeOrBuy.Candidates(biggest, data) : new()).ToList());
-        Task<MadePlan> Decide(int q) => MakeOrBuy.Decide(Request(q), data, buyer, _ => { }, anyOverspend: true);
-        var plans = new Dictionary<int, MadePlan>();
-        var curve = new List<QtyPoint>();
-        foreach (var q in Steps.Append(most).Select(s => Round(it, s)).Where(q => q <= most).Distinct().Order())
+        async Task<(MadePlan Plan, List<CostLine> Costs)> Price(int q)
         {
-            var plan = plans[q] = await Decide(q);
-            var gil = plan.Route?.Total ?? 0;
-            if (plan.Route?.Skipped.Count > 0 || (ctx.Budget > 0 && gil > ctx.Budget)) break;   // quantidades maiores também não dariam
-            var p = Result(q, gil, null, true);
-            curve.Add(new QtyPoint(q, gil, p.ProfitExpected, p.DaysLikely, p.GilPerDay, p.Safety, p.Verdict));
+            var plan = await MakeOrBuy.Decide(Request(q), data, buyer, _ => { }, anyOverspend: true);
+            return (plan, Lines(plan));
         }
-        var fit = curve.Where(p => p.Verdict >= Verdict.Caution && p.Days <= CurveDays).ToList();
-        int? best = fit.Count == 0 ? null : fit.First(p => p.PerDay >= fit.Max(o => o.PerDay) * NearBest).Qty;
-        if (ctx.PickBest) qty = best ?? Round(it, 1);
+        static long Used(List<CostLine> l) => l.Sum(c => c.Units > c.Needed ? (long)Math.Ceiling((double)c.Gil * c.Needed / c.Units) : c.Gil);
 
-        // ---------- detalhes da quantidade escolhida ----------
-        var ready = buyer.ReadyMadeAsync(it.Id, qty, it.Hq);
-        var made = plans.GetValueOrDefault(qty) ?? await Decide(qty);
-        var costs = new List<CostLine>();
-        if (made.Route is { } route)
+        var sizes = Steps.Append(week).Select(s => Round(it, s)).Where(q => q <= week).Distinct().OrderDescending().ToList();
+        int qty = week; var chosen = await Price(week);
+        // material insuficiente ou acima do limite de gil: compra menos por vez
+        foreach (var q in sizes.Skip(1))
         {
-            var bought = route.Stops.SelectMany(s => s.Buys).ToLookup(b => b.Item.Id);
-            foreach (var n in made.ToBuy)
-            {
-                var npc = route.Vendor.FirstOrDefault(o => o.Item.Id == n.Id);
-                if (npc != null) { costs.Add(new(n.Id, n.Qty, n.Qty, npc.Vendor.Price * n.Qty, "NPC " + npc.Vendor.NpcName, false)); continue; }
-                var b = bought[n.Id].ToList();
-                costs.Add(new(n.Id, b.Sum(o => (long)o.Offer.Qty), n.Qty, b.Sum(o => o.Offer.Total), string.Join(", ", b.Select(o => o.Offer.World).Distinct()), b.Count == 0));
-            }
+            if (chosen.Costs.All(c => !c.Missing) && (ctx.Budget <= 0 || chosen.Costs.Sum(c => c.Gil) <= ctx.Budget)) break;
+            qty = q; chosen = await Price(q);
         }
-        var r = await ready;
-        var usedCost = costs.Sum(c => c.Units > c.Needed ? (long)Math.Ceiling((double)c.Gil * c.Needed / c.Units) : c.Gil);
+        var (made, costs) = chosen;
+        var result = Result(qty, Used(costs), costs.Sum(c => c.Gil), costs.All(c => !c.Missing));
+        var curve = new List<QtyPoint>();
+        if (!ctx.Quick)
+            foreach (var q in sizes.Where(q => q <= qty).Order())
+            {
+                var c = q == qty ? costs : (await Price(q)).Costs;
+                if (c.Any(l => l.Missing)) continue;
+                double unit = (double)Used(c) / q;
+                curve.Add(new QtyPoint(q, c.Sum(l => l.Gil), unit, MarketTax.AfterSale(result.ExpectedPrice * q) / (double)q - unit, result.YourPerDay > 0 ? q / result.YourPerDay : 0));
+            }
+        var r = ctx.Quick ? null : await buyer.ReadyMadeAsync(it.Id, qty, it.Hq);
         return new GilReport
         {
-            ItemId = it.Id, Kind = it.Kind, Result = Result(qty, costs.Sum(c => c.Gil), usedCost, costs.All(c => !c.Missing)), Costs = costs, UsedStock = ctx.UseStock,
-            ReadyMade = r?.Cost, ReadyMadeWorlds = r?.Worlds ?? "", Curve = curve, BestQty = best, Saved = made.Saved,
+            ItemId = it.Id, Kind = it.Kind, Result = result, Costs = costs, UsedStock = ctx.UseStock,
+            ReadyMade = r?.Cost, ReadyMadeWorlds = r?.Worlds ?? "", Curve = curve, Saved = made.Saved,
+            CraftsPerUnit = (double)made.Plan.Batches.SelectMany(b => b.Crafts).Sum(c => (long)c.Crafts) / qty,
             BoughtReady = made.ToBuy.Select(n => n.Id).Where(made.Plan.Buy.Contains).ToList(),
             CanCraft = it.Kind == EntryKind.Workshop || ctx.Known?.Contains(it.Id) != false,
         };
+    }
+
+    // uma linha por material: quanto, onde e por quanto
+    static List<CostLine> Lines(MadePlan made)
+    {
+        var costs = new List<CostLine>();
+        if (made.Route is not { } route) return costs;
+        var bought = route.Stops.SelectMany(s => s.Buys).ToLookup(b => b.Item.Id);
+        foreach (var n in made.ToBuy)
+        {
+            var npc = route.Vendor.FirstOrDefault(o => o.Item.Id == n.Id);
+            if (npc != null) { costs.Add(new(n.Id, n.Qty, n.Qty, npc.Vendor.Price * n.Qty, "NPC " + npc.Vendor.NpcName, false)); continue; }
+            var b = bought[n.Id].ToList();
+            costs.Add(new(n.Id, b.Sum(o => (long)o.Offer.Qty), n.Qty, b.Sum(o => o.Offer.Total), string.Join(", ", b.Select(o => o.Offer.World).Distinct()), b.Count == 0));
+        }
+        return costs;
     }
 }

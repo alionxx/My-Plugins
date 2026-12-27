@@ -26,7 +26,7 @@ public sealed class GilView
     Mode mode;
     string search = "";
     SearchEntry? item;
-    int qty = 1;
+    int makeQty = 1; GilReport? makeFor;
     bool hq, useStock;
 
     /// <summary>Troca a aba da janela (definido pela MainWindow).</summary>
@@ -95,10 +95,10 @@ public sealed class GilView
                 var r = rep.Result;
                 Card("##verdict", () => DrawVerdict(rep), VerdictText(r.Verdict).Color);
                 DrawKpis(r);
-                if (rep.Curve.Count > 1) Card("##qty", () => DrawQuantities(rep));
-                Card("##profit", () => DrawProfit(rep));
+                                Card("##profit", () => DrawProfit(rep));
                 Card("##sales", () => DrawSales(r));
                 Card("##costs", () => DrawCosts(rep));
+                if (rep.Curve.Count > 1) Card("##qty", () => DrawQuantities(rep));
             }
             if (mode != Mode.History && service.Reports.Count > (mode == Mode.Hunt ? 0 : 1)) Card("##rank", DrawRanking);
         }
@@ -130,8 +130,8 @@ public sealed class GilView
     // ===================== caçador =====================
     void DrawHunter()
     {
-        CardTitle(T("Opportunity hunter", "Caçador de oportunidades"), T("Checks the recipes you can craft and brings the ones that make the most gil. Takes a minute or two.",
-            "Olha as receitas que você sabe fazer e traz as que mais rendem gil. Leva um ou dois minutos."));
+        CardTitle(T("Opportunity hunter", "Caçador de oportunidades"), T("Checks the recipes you can craft and the workshop projects, and brings the ones that make the most gil. Takes a minute or two.",
+            "Olha as receitas que você sabe fazer e os projetos do workshop, e traz as que mais rendem gil. Leva um ou dois minutos."));
         if (!buyer.HomeReady)
         {
             Wrap(T("Choose your home world in the Buy tab first.", "Escolha primeiro o seu mundo na aba Comprar."), Theme.Warning);
@@ -144,54 +144,47 @@ public sealed class GilView
             if (j > 0) SameLineIf(Widgets.ButtonWidth(null, GameData.JobAbbr[j]), 6 * S);
             if (Widgets.Button($"job{j}", null, GameData.JobAbbr[j], on ? ButtonKind.Primary : ButtonKind.Secondary, 0, null, service.Busy)) { gil.JobMask ^= 1 << j; save(); }
         }
+        SameLineIf(Widgets.ButtonWidth(null, "Workshop"), 6 * S);
+        if (Widgets.Button("jobWs", null, "Workshop", gil.Workshop ? ButtonKind.Primary : ButtonKind.Secondary, 0,
+                T("Free Company workshop projects: submersible and airship parts, and so on.", "Projetos do workshop da FC: peças de submarino, de dirigível etc."), service.Busy)) { gil.Workshop ^= true; save(); }
         ImGui.Dummy(new Vector2(0, 2 * S));
         int min = gil.MinLevel, budget = gil.Budget;
         if (IntField(T("Minimum recipe level", "Nível mínimo da receita"), ref min, 1, 10, 150 * S)) { gil.MinLevel = Math.Clamp(min, 1, 100); save(); }
-        if (IntField(T("Most to invest per item (0 = no limit)", "Máximo para investir por item (0 = sem limite)"), ref budget, 10_000, 100_000, 180 * S)) { gil.Budget = Math.Max(0, budget); save(); }
+        if (IntField(T("Most gil per purchase of materials (0 = no limit)", "Máximo de gil por compra de materiais (0 = sem limite)"), ref budget, 10_000, 100_000, 180 * S)) { gil.Budget = Math.Max(0, budget); save(); }
 
+        bool nothing = gil.JobMask == 0 && !gil.Workshop;
         if (service.Hunting)
         {
             Widgets.Progress(service.Progress, Theme.Accent);
             if (Widgets.Button("stopHunt", FontAwesomeIcon.Stop, T("Stop", "Parar"), ButtonKind.Secondary)) service.Cancel();
         }
         else if (Widgets.Button("hunt", FontAwesomeIcon.Binoculars, T("Find opportunities", "Procurar oportunidades"), ButtonKind.Primary, 0,
-                     gil.JobMask == 0 ? T("Choose at least one job.", "Escolha pelo menos um job.") : null, service.Busy || gil.JobMask == 0))
-            service.Hunt(gil.JobMask, gil.MinLevel, gil.Budget);
+                     nothing ? T("Choose at least one job.", "Escolha pelo menos um job.") : null, service.Busy || nothing))
+            service.Hunt(gil.JobMask, gil.MinLevel, gil.Budget, gil.Workshop);
         if (service.Status != "") Wrap(service.Status, service.Failed ? Theme.Danger : Theme.TextDim);
     }
 
     // ===================== quantidade =====================
     void DrawQuantities(GilReport rep)
     {
-        CardTitle(T("Best quantity", "Quantidade ideal"), T("Profit for each quantity, up to what your world buys in a week.", "Lucro de cada quantidade, até o que o seu mundo compra em uma semana."));
-        if (rep.BestQty is { } best)
-        {
-            Wrap(T($"Best: {best:N0} at a time. More than that adds little profit per day and ties up more gil.", $"Ideal: {best:N0} por vez. Mais que isso quase não aumenta o lucro por dia e prende mais gil."), Theme.Success);
-            if (best != rep.Result.In.Qty && Widgets.Button("useBest", FontAwesomeIcon.Sync, T($"Analyze with {best:N0}", $"Analisar com {best:N0}"), ButtonKind.Secondary, 0, null, service.Busy))
-            {
-                qty = best;
-                service.Analyze(new[] { (rep.ItemId, rep.Kind, best, rep.Result.In.Hq) }, rep.UsedStock);
-            }
-        }
-        else Wrap(T("No quantity is worth it right now.", "Nenhuma quantidade compensa agora."), Theme.Warning);
+        CardTitle(T("How much to buy at a time", "De quanto em quanto comprar"), T("Buying materials for more units at once usually makes each one cheaper, but ties up more gil.",
+            "Comprar material para mais unidades de uma vez costuma baratear cada uma, mas prende mais gil."));
         bool narrow = Avail < 560 * S;
-        if (!ImGui.BeginTable("##qt", narrow ? 4 : 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchSame)) return;
-        ImGui.TableSetupColumn(T("Qty", "Qtd"));
-        if (!narrow) ImGui.TableSetupColumn(T("Cost", "Custo"));
-        ImGui.TableSetupColumn(T("Profit", "Lucro"));
-        ImGui.TableSetupColumn(T("Per day", "Por dia"));
-        ImGui.TableSetupColumn(T("Sells in", "Vende em"));
-        if (!narrow) ImGui.TableSetupColumn(T("Safety", "Segurança"));
+        if (!ImGui.BeginTable("##qt", narrow ? 3 : 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchSame)) return;
+        ImGui.TableSetupColumn(T("Units", "Unidades"));
+        ImGui.TableSetupColumn(T("Gil needed", "Gil necessário"));
+        if (!narrow) ImGui.TableSetupColumn(T("Cost each", "Custo de cada"));
+        ImGui.TableSetupColumn(T("Profit each", "Lucro de cada"));
+        if (!narrow) ImGui.TableSetupColumn(T("Lasts", "Dura"));
         ImGui.TableHeadersRow();
         foreach (var p in rep.Curve)
         {
             ImGui.TableNextRow();
-            ImGui.TableNextColumn(); ImGui.TextColored(p.Qty == rep.BestQty ? Theme.Success : Theme.Text, p.Qty.ToString("N0")); if (p.Qty == rep.BestQty) { ImGui.SameLine(0, 6 * S); Widgets.Icon(FontAwesomeIcon.Check, Theme.Success); }
-            if (!narrow) { ImGui.TableNextColumn(); Widgets.Dim(Short(p.Cost)); }
-            ImGui.TableNextColumn(); ImGui.TextColored(GilColor(p.Profit), Signed(p.Profit));
-            ImGui.TableNextColumn(); ImGui.TextColored(GilColor((long)p.PerDay), Signed((long)p.PerDay));
-            ImGui.TableNextColumn(); Widgets.Dim(Days(p.Days));
-            if (!narrow) { ImGui.TableNextColumn(); Widgets.Dim($"{p.Safety}/100"); }
+            ImGui.TableNextColumn(); ImGui.TextUnformatted(p.Qty.ToString("N0"));
+            ImGui.TableNextColumn(); Widgets.Dim(Short(p.Invested));
+            if (!narrow) { ImGui.TableNextColumn(); Widgets.Dim(Short((long)p.UnitCost)); }
+            ImGui.TableNextColumn(); ImGui.TextColored(GilColor((long)p.UnitProfit), Signed((long)p.UnitProfit));
+            if (!narrow) { ImGui.TableNextColumn(); Widgets.Dim(p.Days > 0 ? Days(p.Days) : "—"); }
         }
         ImGui.EndTable();
     }
@@ -289,7 +282,6 @@ public sealed class GilView
                 if (ImGui.Selectable($"{e.Name}   {(e.Kind == EntryKind.Workshop ? "Workshop" : $"{e.Job} {e.Level}")}##{e.ItemId}{e.Kind}"))
                 {
                     item = e; search = "";
-                    if (e.Kind == EntryKind.Recipe) qty = Math.Max(qty, data.Yield(e.ItemId));
                     hq = service.CanBeHq(e.ItemId) && !cfg.QuickSynth;   // quick synth sai NQ
                 }
             }
@@ -301,8 +293,6 @@ public sealed class GilView
             Widgets.GameIcon(it.Icon, 32 * S, 6);
             ImGui.SameLine(0, 10 * S);
             Widgets.FontText(Plugin.Fonts.Title, it.Name, Theme.Text);
-            ImGui.AlignTextToFramePadding(); Widgets.Dim(T("Quantity", "Quantidade")); ImGui.SameLine(0, 8 * S);
-            Widgets.Stepper("gilQty", ref qty, 1, 9999, 130 * S);
             if (service.CanBeHq(it.ItemId))
                 Widgets.Toggle("hq", T("Sell as HQ", "Vender como HQ"), ref hq, T("HQ and NQ have different prices and buyers. Quick synth only makes NQ.", "HQ e NQ têm preços e compradores diferentes. Quick synth só faz NQ."));
             else hq = false;
@@ -318,14 +308,14 @@ public sealed class GilView
         ImGui.Dummy(new Vector2(0, 2 * S));
         if (Widgets.Button("analyze", FontAwesomeIcon.ChartLine, service.Busy ? T("Analyzing...", "Analisando...") : T("Analyze", "Analisar"), ButtonKind.Primary, 0,
                 item == null ? T("Choose an item first.", "Escolha um item primeiro.") : null, item == null || service.Busy) && item is { } a)
-            service.Analyze(new[] { (a.ItemId, a.Kind, qty, hq) }, useStock);
+            service.Analyze(new[] { (a.ItemId, a.Kind, hq) }, useStock);
 
         var list = planner.View.CurrentList.Entries.Where(e => service.Sellable(e.ItemId)).ToList();
         var label = T("Analyze my list", "Analisar minha lista") + $" ({list.Count})";
         SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.ListUl, label), 8 * S);
         if (Widgets.Button("analyzeList", FontAwesomeIcon.ListUl, label, ButtonKind.Secondary, 0,
                 T("Analyzes every item of the list open in the Plan tab and ranks them.", "Analisa todos os itens da lista aberta na aba Planejar e faz um ranking."), list.Count == 0 || service.Busy))
-            service.Analyze(list.Select(e => (e.ItemId, (EntryKind)(int)e.Kind, e.Quantity, service.CanBeHq(e.ItemId) && !cfg.QuickSynth)).ToList(), useStock);
+            service.Analyze(list.Select(e => (e.ItemId, (EntryKind)(int)e.Kind, service.CanBeHq(e.ItemId) && !cfg.QuickSynth)).ToList(), useStock);
         if (service.Status != "") Wrap(service.Status, service.Failed ? Theme.Danger : Theme.TextDim);
     }
 
@@ -337,7 +327,7 @@ public sealed class GilView
         Widgets.GameIcon(data.Icon(rep.ItemId), 24 * S, 5);
         ImGui.SameLine(0, 8 * S);
         ImGui.AlignTextToFramePadding();
-        Wrap($"{r.In.Qty:N0}x {data.Name(rep.ItemId)}{(r.In.Hq ? " HQ" : "")}  ·  {buyer.HomeWorld}  ·  {rep.At:HH:mm}", Theme.TextDim);
+        Wrap($"{data.Name(rep.ItemId)}{(r.In.Hq ? " HQ" : "")}  ·  {buyer.HomeWorld}  ·  {rep.At:HH:mm}", Theme.TextDim);
         Widgets.Icon(icon, col); ImGui.SameLine(0, 8 * S);
         Widgets.FontText(Plugin.Fonts.Title, text, col);
 
@@ -361,12 +351,15 @@ public sealed class GilView
         }
 
         ImGui.Dummy(new Vector2(0, 4 * S));
+        if (makeFor != rep) { makeFor = rep; makeQty = r.In.Qty; }
+        ImGui.AlignTextToFramePadding(); Widgets.Dim(T("How many to make now", "Quantos fazer agora")); ImGui.SameLine(0, 8 * S);
+        Widgets.Stepper("makeQty", ref makeQty, 1, 9999, 130 * S);
         if (Widgets.Button("make", FontAwesomeIcon.Magic, T("Make this item", "Fazer este item"), r.Verdict == Verdict.Good ? ButtonKind.Primary : ButtonKind.Secondary, 0,
                 T("Puts the item in the \"Gil Making\" list and opens the Do it all tab.", "Coloca o item na lista \"Gil Making\" e abre a aba Fazer tudo."))) Make(rep);
         var track = T("I already made it", "Já fiz este item");
         SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.ClipboardCheck, track), 8 * S);
         if (Widgets.Button("track", FontAwesomeIcon.ClipboardCheck, track, ButtonKind.Ghost, 0,
-                T("Adds it to the History, to compare this forecast with your sales.", "Coloca no Histórico, para comparar esta previsão com as suas vendas."))) { history.Track(rep, made: true); mode = Mode.History; }
+                T("Adds it to the History, to compare this forecast with your sales.", "Coloca no Histórico, para comparar esta previsão com as suas vendas."))) { history.Track(rep, makeQty, made: true); mode = Mode.History; }
     }
 
     void Make(GilReport rep)
@@ -375,62 +368,61 @@ public sealed class GilView
         var list = lists.FirstOrDefault(l => l.Name == ListName);
         if (list == null) lists.Add(list = new CraftList { Name = ListName });
         list.Entries.Clear();
-        list.Entries.Add(new CraftListEntry { ItemId = rep.ItemId, Quantity = rep.Result.In.Qty, Kind = (Planning.EntryKind)(int)rep.Kind });
+        list.Entries.Add(new CraftListEntry { ItemId = rep.ItemId, Quantity = makeQty, Kind = (Planning.EntryKind)(int)rep.Kind });
         planner.Config.SelectedList = lists.IndexOf(list);
         planner.View.MarkChanged();
-        history.Track(rep, made: false);
+        history.Track(rep, makeQty, made: false);
         OpenTab(Tab.Flow);
     }
 
+    static string PerDay(double v) => v <= 0 ? "—" : v >= 10 ? v.ToString("N0") : v >= 0.1 ? v.ToString("0.#") : $"< {0.1:0.0}";
+
     void DrawKpis(GilResult r)
     {
-        var recover = r.DaysToRecover is { } d ? Days(d) : "—";
         KpiRow(
-            (FontAwesomeIcon.Coins, GilColor(r.ProfitNow), T("Profit now", "Lucro agora"), Signed(r.ProfitNow), T("at the lowest price", "pelo menor preço"), null),
-            (FontAwesomeIcon.ChartLine, GilColor(r.ProfitExpected), T("Likely profit", "Lucro provável"), Signed(r.ProfitExpected), r.In.Cost > 0 ? $"{r.Roi:P0}" : "", null),
-            (FontAwesomeIcon.Clock, Theme.Info, T("Gil back in", "Gil de volta em"), recover, "", null),
-            (FontAwesomeIcon.CalendarDay, Theme.Violet, T("Profit per day", "Lucro por dia"), Signed((long)r.GilPerDay), "", null));
+            (FontAwesomeIcon.CalendarDay, GilColor((long)r.GilPerDay), T("Income per day", "Renda por dia"), Signed((long)r.GilPerDay), "", null),
+            (FontAwesomeIcon.Coins, GilColor((long)r.UnitProfit), T("Profit each", "Lucro de cada"), Signed((long)r.UnitProfit), r.In.Cost > 0 ? $"{r.Roi:P0}" : "", null),
+            (FontAwesomeIcon.ShoppingBag, Theme.Violet, T("You sell per day", "Você vende por dia"), PerDay(r.YourPerDay), T($"of {PerDay(r.UnitsPerDay)}", $"de {PerDay(r.UnitsPerDay)}"), null),
+            (FontAwesomeIcon.Clock, Theme.Info, T("Gil back in", "Gil de volta em"), r.DaysToRecover is { } d ? Days(d) : "—", "", null));
     }
 
     // ===================== conta =====================
     void DrawProfit(GilReport rep)
     {
         var r = rep.Result; long n = r.In.Qty;
-        CardTitle(T("Buy everything now and sell", "Comprar tudo agora e vender"), T("Includes the Market Board taxes: 5% when buying and 5% when selling.", "Inclui as taxas do Market Board: 5% na compra e 5% na venda."));
+        CardTitle(T("The math for each unit", "A conta de cada unidade"), T("Includes the Market Board taxes: 5% when buying and 5% when selling.", "Inclui as taxas do Market Board: 5% na compra e 5% na venda."));
         if (ImGui.BeginTable("##pf", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
         {
             ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthStretch, 1.6f);
             ImGui.TableSetupColumn(T("Lowest price", "Menor preço"), ImGuiTableColumnFlags.WidthStretch, 1f);
             ImGui.TableSetupColumn(T("Usual price", "Preço provável"), ImGuiTableColumnFlags.WidthStretch, 1f);
             ImGui.TableHeadersRow();
-            void Row(string label, long a, long b, bool signed = false, string? tip = null)
+            void Row(string label, double a, double b, bool signed = false, string? tip = null)
             {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn(); Wrap(label, Theme.TextDim); if (tip != null) Tip(tip);
-                foreach (var g in new[] { a, b }) { ImGui.TableNextColumn(); ImGui.TextColored(signed ? GilColor(g) : Theme.Text, g.ToString("N0")); }
+                foreach (var g in new[] { a, b }) { ImGui.TableNextColumn(); ImGui.TextColored(signed ? GilColor((long)g) : Theme.Text, g.ToString("N0")); }
             }
-            Row(T("Your price (each)", "Seu preço (unidade)"), r.ListPrice, r.ExpectedPrice, false,
+            Row(T("Your price", "Seu preço"), r.ListPrice, r.ExpectedPrice, false,
                 T("Lowest price: 1 gil below the cheapest offer. Usual price: the smallest between that, the 7-day median and the 3-day median.",
                   "Menor preço: 1 gil abaixo da oferta mais barata. Preço provável: o menor entre esse, a mediana de 7 dias e a de 3 dias."));
-            Row(T("Sale, after tax", "Venda, já sem a taxa"), MarketTax.AfterSale(r.ListPrice * n), MarketTax.AfterSale(r.ExpectedPrice * n));
-            Row(T("Cost of the materials", "Custo dos materiais"), -r.In.Cost, -r.In.Cost);
-            Row(T("Profit or loss", "Lucro ou prejuízo"), r.ProfitNow, r.ProfitExpected, true);
+            Row(T("Sale, after tax", "Venda, já sem a taxa"), r.UnitProfitNow + r.UnitCost, r.UnitProfit + r.UnitCost);
+            Row(T("Cost of the materials", "Custo dos materiais"), -r.UnitCost, -r.UnitCost);
+            Row(T("Profit or loss", "Lucro ou prejuízo"), r.UnitProfitNow, r.UnitProfit, true);
             ImGui.EndTable();
         }
         if (!r.In.CostComplete) Wrap(T("The cost is incomplete: see the materials below.", "O custo está incompleto: veja os materiais abaixo."), Theme.Danger);
-        if (r.Leftover > 0)
-            Wrap(T($"Of the cost, {r.Leftover:N0} gil is material left over from whole stacks. Counting only what is used, the likely profit is {r.ProfitUsedOnly:N0}.",
-                   $"Do custo, {r.Leftover:N0} gil são sobras de pilhas compradas inteiras. Contando só o que é usado, o lucro provável é {r.ProfitUsedOnly:N0}."), Theme.TextDim);
-        Wrap(T($"You break even selling at {r.BreakEven:N0} each.", $"Você empata vendendo a {r.BreakEven:N0} cada."), Theme.TextDim);
+        Wrap(T($"You break even selling at {r.BreakEven:N0}.", $"Você empata vendendo a {r.BreakEven:N0}."), Theme.TextDim);
         if (r.UnitsPerDay > 0)
         {
-            Wrap(T($"Time to sell all: likely {Days(r.DaysLikely)} (from {Days(r.DaysFast)} to {Days(r.DaysSlow)}).", $"Tempo para vender tudo: provável {Days(r.DaysLikely)} (de {Days(r.DaysFast)} a {Days(r.DaysSlow)})."), Theme.TextDim);
-            Tip(T("Fast: everyone buys from you. Slow: all the current competition sells first. Crafting time is not included.", "Rápido: todos compram de você. Lento: toda a concorrência atual vende antes. O tempo de craft não entra."));
-            Wrap(T($"Comfortable quantity for this world: up to {r.SuggestedQty:N0} at a time.", $"Quantidade confortável para esse mundo: até {r.SuggestedQty:N0} por vez."), Theme.TextDim);
+            Wrap(T($"Income per day: the world buys about {PerDay(r.UnitsPerDay)} per day and there are {r.CompetingSellers} other seller(s) near your price. Splitting equally, you sell about {PerDay(r.YourPerDay)} per day.",
+                   $"Renda por dia: o mundo compra cerca de {PerDay(r.UnitsPerDay)} por dia e há {r.CompetingSellers} outro(s) vendedor(es) perto do seu preço. Dividindo por igual, você vende cerca de {PerDay(r.YourPerDay)} por dia."), Theme.TextDim);
+            if (rep.CraftsPerUnit > 0)
+                Wrap(T($"To keep up: about {PerDay(rep.CraftsPerDay)} crafts per day ({PerDay(rep.CraftsPerUnit)} for each unit).", $"Para manter esse ritmo: cerca de {PerDay(rep.CraftsPerDay)} crafts por dia ({PerDay(rep.CraftsPerUnit)} para cada unidade)."), Theme.TextDim);
         }
-        if (rep.ReadyMade is { } ready && r.In.Cost > 0 && r.In.CostComplete && ready < r.In.Cost)
-            Wrap(T($"Tip: buying it ready-made costs {ready:N0} ({rep.ReadyMadeWorlds}), cheaper than crafting. Reselling would give {MarketTax.AfterSale(r.ExpectedPrice * n) - ready:N0}.",
-                   $"Dica: comprar pronto custa {ready:N0} ({rep.ReadyMadeWorlds}), mais barato que craftar. Revender daria {MarketTax.AfterSale(r.ExpectedPrice * n) - ready:N0}."), Theme.Teal);
+        if (rep.ReadyMade is { } total && total / n is var ready && r.In.Cost > 0 && r.In.CostComplete && ready < r.UnitCost)
+            Wrap(T($"Tip: buying it ready-made costs {ready:N0} each ({rep.ReadyMadeWorlds}), cheaper than crafting. Reselling would give {r.UnitProfit + r.UnitCost - ready:N0} each.",
+                   $"Dica: comprar pronto custa {ready:N0} cada ({rep.ReadyMadeWorlds}), mais barato que craftar. Revender daria {r.UnitProfit + r.UnitCost - ready:N0} cada."), Theme.Teal);
     }
 
     // ===================== vendas =====================
@@ -440,7 +432,7 @@ public sealed class GilView
         Wrap(r.Lowest is { } low
             ? T($"Lowest price now: {low:N0}. Near it: {r.CompetingUnits:N0} units from {r.CompetingSellers} seller(s).", $"Menor preço agora: {low:N0}. Perto dele: {r.CompetingUnits:N0} unidades de {r.CompetingSellers} vendedor(es).")
             : T("Nobody else is selling it now.", "Ninguém mais está vendendo agora."), Theme.Text);
-        if (r.MyUnits > 0) Wrap(T($"You already have {r.MyUnits:N0} for sale (counted in the time, not as competition).", $"Você já tem {r.MyUnits:N0} à venda (entram no tempo, não na concorrência)."), Theme.TextDim);
+        if (r.MyUnits > 0) Wrap(T($"You already have {r.MyUnits:N0} for sale (not counted as competition).", $"Você já tem {r.MyUnits:N0} à venda (não contam como concorrência)."), Theme.TextDim);
         if (ImGui.BeginTable("##sl", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
         {
             ImGui.TableSetupColumn(T("Period", "Período"), ImGuiTableColumnFlags.WidthStretch, 1.1f);
@@ -468,8 +460,13 @@ public sealed class GilView
     // ===================== custos =====================
     void DrawCosts(GilReport rep)
     {
-        var total = rep.Result.In.Cost;
-        CardTitle(T("Cost of the materials", "Custo dos materiais") + $": {total:N0} gil", rep.UsedStock ? T("Only what you do not have yet.", "Só o que você ainda não tem.") : T("Buying everything, with the worlds and the trip values set in the Buy tab.", "Comprando tudo, com os servidores e o valor de cada viagem definidos na aba Comprar."));
+        var r = rep.Result;
+        CardTitle(T($"Materials for {r.In.Qty:N0}: {r.Invested:N0} gil", $"Materiais para {r.In.Qty:N0}: {r.Invested:N0} gil"),
+            (r.In.Qty > 1 ? T("About a week of your sales. ", "Cerca de uma semana das suas vendas. ") : "")
+            + (rep.UsedStock ? T("Only what you do not have yet.", "Só o que você ainda não tem.") : T("With the worlds and the trip values set in the Buy tab.", "Com os servidores e o valor de cada viagem definidos na aba Comprar.")));
+        if (r.Leftover > 0)
+            Wrap(T($"Of this, {r.Leftover:N0} gil is left over from whole stacks and serves the next purchase, so it is not in the cost of each unit.",
+                   $"Desse total, {r.Leftover:N0} gil são sobras de pilhas inteiras. Elas servem para a próxima compra, então não entram no custo de cada unidade."), Theme.TextDim);
         if (rep.BoughtReady.Count > 0)
             Wrap(T("Bought ready-made because it is cheaper than crafting: ", "Comprados prontos por sair mais barato que craftar: ") + string.Join(", ", rep.BoughtReady.Select(data.Name).Order())
                  + (rep.Saved > 0 ? T($". Saves {rep.Saved:N0} gil.", $". Economia de {rep.Saved:N0} gil.") : "."), Theme.Teal);
@@ -498,32 +495,35 @@ public sealed class GilView
     // ===================== ranking =====================
     void DrawRanking()
     {
-        CardTitle(T("Analyzed items", "Itens analisados"), T("Best first. Click to see the details.", "Os melhores primeiro. Clique para ver os detalhes."));
+        CardTitle(T("Best sources of gil", "Melhores fontes de gil"), T("Highest income per day first, making and selling all the time. Click to see the details.", "Maior renda por dia primeiro, fazendo e vendendo sempre. Clique para ver os detalhes."));
         bool narrow = Avail < 560 * S;
-        if (ImGui.BeginTable("##rk", narrow ? 3 : 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
+        if (ImGui.BeginTable("##rk", narrow ? 3 : 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
         {
             ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.4f);
-            ImGui.TableSetupColumn(T("Verdict", "Veredito"), ImGuiTableColumnFlags.WidthStretch, 1.6f);
-            ImGui.TableSetupColumn(T("Likely profit", "Lucro provável"), ImGuiTableColumnFlags.WidthFixed, 100 * S);
+            ImGui.TableSetupColumn(T("Per day", "Por dia"), ImGuiTableColumnFlags.WidthFixed, 80 * S);
+            ImGui.TableSetupColumn(T("Profit each", "Lucro de cada"), ImGuiTableColumnFlags.WidthFixed, 105 * S);
             if (!narrow)
             {
-                ImGui.TableSetupColumn(T("Per day", "Por dia"), ImGuiTableColumnFlags.WidthFixed, 80 * S);
+                ImGui.TableSetupColumn(T("You sell/day", "Você vende/dia"), ImGuiTableColumnFlags.WidthFixed, 115 * S);
+                ImGui.TableSetupColumn(T("Crafts/day", "Crafts/dia"), ImGuiTableColumnFlags.WidthFixed, 85 * S);
                 ImGui.TableSetupColumn(T("Safety", "Segurança"), ImGuiTableColumnFlags.WidthFixed, 80 * S);
-                ImGui.TableSetupColumn(T("Sells in", "Vende em"), ImGuiTableColumnFlags.WidthFixed, 90 * S);
+                ImGui.TableSetupColumn(T("Verdict", "Veredito"), ImGuiTableColumnFlags.WidthStretch, 1.4f);
             }
             ImGui.TableHeadersRow();
-            foreach (var rep in service.Reports.OrderByDescending(GilService.Rank).ToList())
+            foreach (var rep in service.Ranked.ToList())
             {
                 var r = rep.Result; var (vt, vc, _) = VerdictText(r.Verdict);
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
-                if (ImGui.Selectable($"{r.In.Qty:N0}x {data.Name(rep.ItemId)}{(r.In.Hq ? " HQ" : "")}##{rep.ItemId}{rep.Kind}{r.In.Hq}", rep == service.Current, ImGuiSelectableFlags.SpanAllColumns)) { service.Current = rep; mode = Mode.Analyze; }
-                ImGui.TableNextColumn(); Wrap(vt, vc);
-                ImGui.TableNextColumn(); ImGui.TextColored(GilColor(r.ProfitExpected), Signed(r.ProfitExpected));
-                if (narrow) continue;
+                if (ImGui.Selectable($"{data.Name(rep.ItemId)}{(r.In.Hq ? " HQ" : "")}##{rep.ItemId}{rep.Kind}{r.In.Hq}", rep == service.Current, ImGuiSelectableFlags.SpanAllColumns)) { service.Current = rep; mode = Mode.Analyze; }
+                if (narrow) Widgets.Muted(PerDay(rep.CraftsPerDay) + T(" crafts/day", " crafts/dia"));
                 ImGui.TableNextColumn(); ImGui.TextColored(GilColor((long)r.GilPerDay), Signed((long)r.GilPerDay));
+                ImGui.TableNextColumn(); ImGui.TextColored(GilColor((long)r.UnitProfit), Signed((long)r.UnitProfit));
+                if (narrow) continue;
+                ImGui.TableNextColumn(); Widgets.Dim(PerDay(r.YourPerDay));
+                ImGui.TableNextColumn(); Widgets.Dim(PerDay(rep.CraftsPerDay));
                 ImGui.TableNextColumn(); ImGui.TextColored(SafetyText(r.Level).Color, $"{r.Safety}/100");
-                ImGui.TableNextColumn(); Widgets.Dim(r.UnitsPerDay > 0 ? Days(r.DaysLikely) : "—");
+                ImGui.TableNextColumn(); Wrap(vt, vc);
             }
             ImGui.EndTable();
         }
