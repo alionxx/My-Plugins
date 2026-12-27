@@ -43,7 +43,7 @@ public class CrafterView
     string lastSig; DateTime lastChange; bool dirty;
 
     string Signature() =>
-        $"{cfg.CrystalCap}|{cfg.CrystalMargin}|{cfg.ReserveSlots}|{cfg.UseLiveFreeSlots}|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}|{cfg.DepositLeftovers}|{cfg.DepositCrystalsAtEnd}|" +
+        $"{cfg.CrystalCap}|{cfg.CrystalMargin}|{cfg.ReserveSlots}|{cfg.UseLiveFreeSlots}|{cfg.UseFinalsFromStock}|{cfg.UseIntermediatesFromStock}|{cfg.BuyIntermediates}|{cfg.DepositLeftovers}|{cfg.DepositCrystalsAtEnd}|" +
         $"{cfg.UseLifestreamBell}|{cfg.MaxCraftRetries}|{cfg.QuickSynth}|{cfg.UseDelays}|{cfg.DelayMin}|{cfg.DelayMax}|{EntriesSig()}";
 
     string EntriesSig() => string.Join(",", cfg.Entries.Select(e => $"{e.ItemId}:{e.Quantity}:{(int)e.Kind}"));

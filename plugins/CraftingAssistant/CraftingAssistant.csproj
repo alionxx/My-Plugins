@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
     <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
-    <Version>0.3.0.0</Version>
+    <Version>0.4.0.0</Version>
     <Name>Crafting Assistant</Name>
     <Punchline>Planejar, comprar e craftar numa janela só.</Punchline>
-    <Description>Junta Craft Planner, Teamcraft Buyer e Artisan Assister em um plugin só. Fazer tudo: escolha o que craftar e ele calcula os materiais, o preço para comprar o que falta e as etapas de craft, e depois compra e crafta em sequência. Planejar: listas, materiais e o que falta no inventário e nos retainers. Comprar: rota mais barata no Market Board (Universalis) e em vendedores NPC, com viagem pelo Lifestream. Craftar: divide crafts grandes em etapas e roda tudo com o Artisan. Gil Making: analisa se vale a pena craftar um item para vender (lucro, segurança e tempo de retorno). Na primeira vez, importa as listas e configurações dos três plugins antigos. Comando: /cassist.</Description>
+    <Description>Junta Craft Planner, Teamcraft Buyer e Artisan Assister em um plugin só. Fazer tudo: escolha o que craftar e ele calcula os materiais, o preço para comprar o que falta e as etapas de craft, e depois compra e crafta em sequência. Planejar: listas, materiais e o que falta no inventário e nos retainers. Comprar: rota mais barata no Market Board (Universalis) e em vendedores NPC, com viagem pelo Lifestream. Craftar: divide crafts grandes em etapas e roda tudo com o Artisan. Gil Making: analisa se vale a pena craftar um item para vender (lucro, segurança, quantidade ideal e tempo de retorno), procura as melhores receitas e compara o previsto com o vendido. Na primeira vez, importa as listas e configurações dos três plugins antigos. Comando: /cassist.</Description>
     <Tags>crafting;workshop;inventory;marketboard;crystals;artisan;retainer</Tags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>

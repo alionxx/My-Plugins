@@ -13,6 +13,7 @@ public class Configuration : IPluginConfiguration
 
     public PlannerConfig Planner { get; set; } = new();
     public BuyerConfig Buyer { get; set; } = new();
+    public Gil.GilConfig Gil { get; set; } = new();
     public CrafterConfig Crafter { get; set; } = new();
 
     // aparência

@@ -770,7 +770,7 @@ public unsafe partial class AutoBuyer : IDisposable
         }
         var g = Cur; var pr = Progress[g.Item.Id];
         long paid = (bought?.Price ?? 0) * qty;
-        pr.Spent += paid; chunkSpent += paid;
+        pr.Spent += MarketTax.WithBuyerTax(paid); chunkSpent += paid;
         pr.Bought += qty; chunkBought += qty;
         ClicksDone++; chunkClicks++;
         var key = (route[w].World, g.Item.Id);

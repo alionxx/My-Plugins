@@ -37,6 +37,7 @@ public class CrafterConfig
     // comportamento
     public bool UseFinalsFromStock { get; set; } = true;        // produtos que você já tem não são craftados de novo
     public bool UseIntermediatesFromStock { get; set; } = true; // intermediários prontos são retirados em vez de craftados
+    public bool BuyIntermediates { get; set; } = true;          // Fazer tudo e Gil Making: compra intermediários prontos quando sai mais barato
     public bool DepositLeftovers { get; set; } = true;    // guarda sobras da etapa que a próxima não usa
     public bool DepositCrystalsAtEnd { get; set; } = false;
     public bool UseLifestreamBell { get; set; } = false;  // /li binn quando não há sino por perto

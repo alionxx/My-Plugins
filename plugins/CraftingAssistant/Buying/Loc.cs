@@ -296,6 +296,7 @@ public static class Loc
         ["[TCBuy] Pausado. Use Continuar (ou /tcbuy pause) para seguir de onde parou."] = "[TCBuy] Paused. Use Resume (or /tcbuy pause) to continue where it stopped.",
         ["[TCBuy][viagem] "] = "[TCBuy][travel] ",
         ["[TCBuy][SIMULAÇÃO] não comprou nada."] = "[TCBuy][SIMULATION] bought nothing.",
+        ["com a taxa de 5%"] = "including the 5% tax",
         ["[TCBuy] Inventário cheio. Depositando nos retainers e voltando à rota."] = "[TCBuy] Inventory full. Depositing into retainers, then returning to the route.",
         ["bolsas e retainers sem espaço; libere espaço para eu continuar comprando"] = "bags and retainers are full; free some space so I can keep buying",
         ["[TCBuy] Depósito concluído. Voltando à rota."] = "[TCBuy] Deposit done. Returning to the route.",

@@ -44,6 +44,11 @@ public sealed class FlowEngine : IDisposable
     /// <summary>O que falta comprar, já descontado o inventário e os retainers lidos.</summary>
     public List<Need> ToBuy { get; private set; } = new();
     public PlanResult? Route { get; private set; }
+    /// <summary>Economia por comprar intermediários prontos (0 = nenhuma ou desconhecida).</summary>
+    public long Saved { get; private set; }
+    /// <summary>Avisa quando um craft de verdade termina: a lista e o gil gasto (0 se parte dos materiais já era sua).</summary>
+    public event Action<IReadOnlyList<CraftEntry>, long>? Crafted;
+    List<CraftEntry> entries = new();
     /// <summary>Simulação: percorre a compra e o craft sem gastar nada.</summary>
     public bool Dry { get; set; }
     /// <summary>Lista e opções usadas no cálculo (a tela compara para saber se mudou).</summary>
@@ -58,7 +63,7 @@ public sealed class FlowEngine : IDisposable
                         : Phase == FlowPhase.Crafting && (runner.Paused || runner.PauseRequested);
     /// <summary>Compra ou craft em andamento, iniciado aqui ou nas outras abas (pausado também conta).</summary>
     public bool OthersBusy => buyer.State != Step.Idle || runner.Running;
-    public long TotalGil => Route == null ? 0 : Route.Cost + Route.VendorCost;
+    public long TotalGil => Route == null ? 0 : Route.Total;
     bool HasRoute => Route != null && (Route.Stops.Count > 0 || Route.Vendor.Count > 0);
 
     // ---------- cálculo ----------
@@ -67,12 +72,16 @@ public sealed class FlowEngine : IDisposable
         if (Phase == FlowPhase.Calculating || Running || OthersBusy || entries.Count == 0) return;
         // tudo o que lê o jogo acontece aqui (thread do jogo)
         var totals = stock.Totals();
-        int slots = crafterView.SlotBudget(), crystals = crafterView.CrystalBudget();
-        bool useFinals = cfg.UseFinalsFromStock, useInter = cfg.UseIntermediatesFromStock;
+        var request = new CraftRequest(entries, totals, cfg.UseFinalsFromStock, cfg.UseIntermediatesFromStock, crafterView.SlotBudget(), crafterView.CrystalBudget())
+        {
+            Compare = cfg.BuyIntermediates,
+            CannotCraft = cfg.BuyIntermediates ? MakeOrBuy.CannotCraft(entries, data, data.KnownRecipes()) : new HashSet<uint>(),
+        };
+        this.entries = entries;
 
         var id = ++run;
         void Post(Action a) => results.Enqueue((id, a));
-        Plan = null; Route = null; ToBuy = new(); Signature = signature;
+        Plan = null; Route = null; Saved = 0; ToBuy = new(); Signature = signature;
         Array.Clear(states);
         Phase = FlowPhase.Calculating; Set(Stage.Materials, StageState.Working);
         Message = T("Working out the materials...", "Calculando os materiais...");
@@ -82,16 +91,18 @@ public sealed class FlowEngine : IDisposable
             var stage = Stage.Materials;
             try
             {
-                var plan = BatchPlanner.Build(entries, data, totals, useFinals, useInter, slots, crystals);
+                var plan = request.Build(data, null);
                 var buy = BuyList(plan, totals, data);
-                Post(() => { Plan = plan; ToBuy = buy; Set(Stage.Materials, StageState.Done); });
+                var first = (plan, buy);
+                Post(() => { Plan = first.plan; ToBuy = first.buy; Set(Stage.Materials, StageState.Done); });
 
                 stage = Stage.Price;
                 if (buy.Count > 0)
                 {
                     Post(() => { Set(Stage.Price, StageState.Working); Message = T("Looking up prices...", "Consultando os preços..."); });
-                    var route = await buyerView.PlanAsync(buy, s => Post(() => Message = s));
-                    Post(() => { Route = route; Set(Stage.Price, route.Skipped.Count > 0 ? StageState.Attention : StageState.Done); });
+                    var made = await MakeOrBuy.Decide(request, data, buyerView, s => Post(() => Message = s));
+                    plan = made.Plan; buy = made.ToBuy;
+                    Post(() => { Plan = made.Plan; ToBuy = made.ToBuy; Route = made.Route; Saved = made.Saved; Set(Stage.Price, made.Route?.Skipped.Count > 0 ? StageState.Attention : StageState.Done); });
                 }
                 else Post(() => Set(Stage.Price, StageState.Done));
 
@@ -127,14 +138,17 @@ public sealed class FlowEngine : IDisposable
     {
         var need = new Dictionary<uint, long>(plan.NotCraftable);
         foreach (var (id, q) in plan.TotalMaterials)
-            if (!data.Craftable(id)) need[id] = need.GetValueOrDefault(id) + q;
-        return need.Select(kv => (Id: kv.Key, Miss: kv.Value - stock.GetValueOrDefault(kv.Key))).Where(x => x.Miss > 0)
+            if (!data.Craftable(id) || plan.Buy.Contains(id)) need[id] = need.GetValueOrDefault(id) + q;
+        return need.Select(kv => (Id: kv.Key, Miss: kv.Value - (plan.Buy.Contains(kv.Key) && !plan.UsesOwnIntermediates ? 0 : Available(plan, stock, kv.Key)))).Where(x => x.Miss > 0)
             .Select(x => new Need(x.Id, data.Name(x.Id), (int)Math.Min(int.MaxValue, x.Miss))).OrderBy(n => n.Name).ToList();
     }
 
+    // o que há do item, tirando os produtos prontos que já foram descontados da lista
+    static long Available(BatchPlan plan, IReadOnlyDictionary<uint, long> stock, uint id) => Math.Max(0, stock.GetValueOrDefault(id) - plan.AlreadyHave.GetValueOrDefault(id));
+
     /// <summary>O que ainda falta para craftar o plano inteiro com o estoque de agora.</summary>
     public static Dictionary<uint, long> Shortages(BatchPlan plan, IReadOnlyDictionary<uint, long> stock) =>
-        plan.TotalMaterials.Select(kv => (kv.Key, Miss: kv.Value - stock.GetValueOrDefault(kv.Key))).Where(x => x.Miss > 0)
+        plan.TotalMaterials.Select(kv => (kv.Key, Miss: kv.Value - Available(plan, stock, kv.Key))).Where(x => x.Miss > 0)
             .ToDictionary(x => x.Key, x => x.Miss);
 
     // ---------- execução ----------
@@ -189,8 +203,12 @@ public sealed class FlowEngine : IDisposable
         {
             if (runner.Phase != Crafting.Automation.Phase.Finished) { Halt(Stage.Craft, StoppedText); return; }
             Set(Stage.Craft, StageState.Done); Finish();
+            if (!Dry) Crafted?.Invoke(entries, BoughtAll() ? buyer.Progress.Values.Sum(p => p.Spent) : 0);
         }
     }
+
+    // nada saiu do estoque: o que foi comprado é o custo inteiro
+    bool BoughtAll() => ToBuy.Count > 0 && ToBuy.Sum(n => (long)n.Qty) == BuyList(Plan!, new Dictionary<uint, long>(), data).Sum(n => (long)n.Qty);
 
     // O plano de craft é o mesmo do cálculo: refazer mudaria a divisão e, com ela, os arredondamentos do que foi comprado.
     void AfterBuying()
