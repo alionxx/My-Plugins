@@ -28,15 +28,15 @@ public sealed class GilHistory : IDisposable
     }
 
     /// <summary>Começa a acompanhar um item analisado. made = já foi craftado.</summary>
-    public void Track(GilReport rep, bool made)
+    public void Track(GilReport rep, int qty, bool made)
     {
         var r = rep.Result; var now = DateTime.UtcNow;
         // escolher de novo o mesmo item antes de craftar só atualiza a previsão
         cfg.History.RemoveAll(o => o.Character == Me && o.ItemId == rep.ItemId && o.Hq == r.In.Hq && o.MadeAt == null && o.Sold == 0);
         cfg.History.Add(new SaleRecord
         {
-            Character = Me, ItemId = rep.ItemId, Kind = rep.Kind, Hq = r.In.Hq, Qty = r.In.Qty, At = now, MadeAt = made ? now : null,
-            PredictedRevenue = Buying.MarketTax.AfterSale(r.ExpectedPrice * r.In.Qty), PredictedDays = r.DaysLikely, Cost = r.In.Cost,
+            Character = Me, ItemId = rep.ItemId, Kind = rep.Kind, Hq = r.In.Hq, Qty = qty, At = now, MadeAt = made ? now : null,
+            PredictedRevenue = Buying.MarketTax.AfterSale(r.ExpectedPrice * qty), PredictedDays = r.YourPerDay > 0 ? qty / r.YourPerDay : 0, Cost = (long)Math.Ceiling(r.UnitCost * qty),
         });
         save();
     }

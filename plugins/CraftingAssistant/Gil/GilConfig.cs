@@ -37,7 +37,8 @@ public class SaleRecord
 public class GilConfig
 {
     public int JobMask { get; set; } = 0xFF;      // jobs do caçador (bit = posição em GameData.JobAbbr)
-    public int Budget { get; set; }               // gil máximo por item (0 = sem limite)
+    public bool Workshop { get; set; } = true;    // caçador olha também os projetos do workshop (submarino, dirigível...)
+    public int Budget { get; set; }               // gil máximo por compra de materiais (0 = sem limite)
     public int MinLevel { get; set; } = 1;
     public List<SaleRecord> History { get; set; } = new();
 }

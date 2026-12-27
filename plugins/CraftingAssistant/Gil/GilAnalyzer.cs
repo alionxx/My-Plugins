@@ -20,10 +20,10 @@ public sealed class GilInput
 {
     public int Qty { get; init; }
     public bool Hq { get; init; }
-    /// <summary>Gil para comprar tudo agora, com a taxa do comprador.</summary>
+    /// <summary>Custo dos materiais que viram produto, com a taxa do comprador.</summary>
     public long Cost { get; init; }
-    /// <summary>Parte do gasto que vira produto; o resto é sobra das pilhas compradas inteiras (null = não há sobra).</summary>
-    public long? UsedCost { get; init; }
+    /// <summary>Gil que sai do bolso na compra: Cost + sobras das pilhas compradas inteiras (null = sem sobra).</summary>
+    public long? Invested { get; init; }
     /// <summary>Falso se algum material não está à venda (o custo seria menor que o real).</summary>
     public bool CostComplete { get; init; } = true;
     public required MarketData Market { get; init; }
@@ -50,21 +50,21 @@ public sealed class GilResult
     public long ExpectedPrice { get; set; }        // o que o mercado costuma pagar (nunca acima do ListPrice)
     public long ProfitNow { get; set; }
     public long ProfitExpected { get; set; }
-    /// <summary>Gil preso em material que sobra.</summary>
-    public long Leftover => Math.Max(0, In.Cost - (In.UsedCost ?? In.Cost));
-    /// <summary>Lucro provável contando só o material usado (as sobras servem para a próxima vez).</summary>
-    public long ProfitUsedOnly => ProfitExpected + Leftover;
+    public long Invested => Math.Max(In.Cost, In.Invested ?? 0);
+    /// <summary>Gil em material que sobra e serve para a próxima compra.</summary>
+    public long Leftover => Invested - In.Cost;
     public double Roi { get; set; }                // lucro provável / custo
     public long BreakEven { get; set; }            // preço por unidade em que você empata
     public double Cushion { get; set; }            // quanto o preço pode cair antes do prejuízo
 
-    // tempo (dias)
-    public double DaysFast { get; set; }
-    public double DaysLikely { get; set; }
-    public double DaysSlow { get; set; }
-    public double? DaysToRecover { get; set; }     // até a venda cobrir o gasto (null = não cobre)
-    public double GilPerDay { get; set; }
-    public int SuggestedQty { get; set; }
+    // renda contínua: fazer, vender e repor sempre
+    /// <summary>A sua parte das vendas: a procura do mundo dividida por igual entre você e quem vende perto do seu preço.</summary>
+    public double YourPerDay { get; set; }
+    public double UnitCost => (double)In.Cost / Math.Max(1, In.Qty);
+    public double UnitProfit { get; set; }         // pelo preço provável
+    public double UnitProfitNow { get; set; }      // pelo menor preço de agora
+    public double GilPerDay { get; set; }          // UnitProfit * YourPerDay
+    public double? DaysToRecover { get; set; }     // até as vendas cobrirem o que foi investido (null = não cobrem)
 
     // nota
     public int Safety { get; set; }
@@ -137,21 +137,13 @@ public static class GilAnalyzer
         r.BreakEven = (long)Math.Ceiling(x.Cost / (qty * (1 - Tax)));
         r.Cushion = r.ExpectedPrice > 0 ? 1 - (double)r.BreakEven / r.ExpectedPrice : 0;
 
-        // ---------- tempo ----------
-        // você entra com o menor preço, mas os outros também baixam: no provável, metade da concorrência vende antes
-        double queue = r.CompetingUnits + r.MyUnits, v = r.UnitsPerDay;
-        if (v > 0)
-        {
-            r.DaysFast = qty / v;
-            r.DaysLikely = (qty + r.MyUnits + r.CompetingUnits / 2.0) / v;
-            r.DaysSlow = (qty + queue) / v;
-            var net = r.ExpectedPrice * (1 - Tax);
-            if (r.ProfitExpected >= 0 && net > 0)
-                r.DaysToRecover = x.Cost <= 0 ? 0 : (Math.Min(qty, Math.Ceiling(x.Cost / net)) + r.MyUnits + r.CompetingUnits / 2.0) / v;
-            r.GilPerDay = r.ProfitExpected / Math.Max(1, r.DaysLikely);
-        }
-        // cerca de um terço do que o mundo compra em 3 dias
-        r.SuggestedQty = v > 0 ? (int)Math.Clamp(Math.Floor(v), 1, 9999) : 0;
+        // ---------- renda contínua ----------
+        r.YourPerDay = r.UnitsPerDay / (1 + r.CompetingSellers);
+        r.UnitProfitNow = (double)r.ProfitNow / qty;
+        r.UnitProfit = (double)r.ProfitExpected / qty;
+        r.GilPerDay = r.UnitProfit * r.YourPerDay;
+        var net = r.ExpectedPrice * (1 - Tax);
+        if (r.YourPerDay > 0 && r.ProfitExpected >= 0 && net > 0) r.DaysToRecover = (r.MyUnits + r.Invested / net) / r.YourPerDay;
 
         Score(r, basis, w3, w7, w30, thinWeek, sales);
         return r;
@@ -199,14 +191,15 @@ public static class GilAnalyzer
 
         // ---------- segurança: 0 a 100 ----------
         double score = 35 * Ramp(r.Cushion, 0, 0.40)                                   // folga até o prejuízo
-                     + 25 * (v > 0 ? Ramp(Math.Log(Math.Max(1, r.DaysLikely)), Math.Log(14), 0) : 0)   // velocidade
+                     + 25 * (v > 0 ? Ramp(Math.Log(Math.Clamp(1 / r.YourPerDay, 1, 14)), Math.Log(14), 0) : 0)   // velocidade
                      + 15 * Ramp(supplyDays, 10, 1)                                    // concorrência
                      + 15 * Ramp(cv, 0.60, 0.10)                                       // preço estável
                      + 10 * Ramp(trend, 0.75, 1);                                      // tendência
         // poucos dados ou prejuízo limitam a nota, por melhor que o resto pareça
         if (thinWeek) score = Math.Min(score, 45);
         if (w30.Sales < 3) score = Math.Min(score, 15);
-        if (r.DaysLikely > 30) score = Math.Min(score, 30); else if (r.DaysLikely > 14) score = Math.Min(score, 50);
+        if (r.YourPerDay < 1 / 14.0) score = Math.Min(score, 30); else if (r.YourPerDay < 1 / 7.0) score = Math.Min(score, 50);
+        if (supplyDays > 30) score = Math.Min(score, 30); else if (supplyDays > 14) score = Math.Min(score, 50);   // mercado lotado
         var age = x.Now - x.Market.Updated;
         if (age > TimeSpan.FromHours(24)) score = Math.Min(score, 60);
         if (r.ProfitExpected <= 0) score = Math.Min(score, 20);
@@ -219,14 +212,10 @@ public static class GilAnalyzer
         else if (r.Cushion >= 0.25) Pro(T($"The price can drop {r.Cushion:P0} before you lose gil.", $"O preço pode cair {r.Cushion:P0} antes de dar prejuízo."));
         else Con(T($"Thin margin: a {r.Cushion:P0} price drop already takes away the profit.", $"Margem apertada: uma queda de {r.Cushion:P0} no preço já acaba com o lucro."));
 
-        if (r.Leftover > 0 && r.ProfitExpected <= 0 && r.ProfitUsedOnly > 0)
-            Pro(T($"Counting only what is used, the profit would be {r.ProfitUsedOnly:N0}: the stacks leave {r.Leftover:N0} gil of materials over. A larger quantity may pay off.",
-                  $"Contando só o material usado, o lucro seria {r.ProfitUsedOnly:N0}: as pilhas deixam {r.Leftover:N0} gil de sobra. Uma quantidade maior pode compensar."));
-
         if (w30.Sales == 0) Con(T("No sales in the last 30 days.", "Nenhuma venda nos últimos 30 dias."));
         else if (thinWeek) Con(T($"Few sales: {w7.Sales} in the last 7 days, {w30.Sales} in 30.", $"Poucas vendas: {w7.Sales} nos últimos 7 dias, {w30.Sales} em 30."));
-        else if (r.DaysLikely <= 3) Pro(T($"Sells fast: about {v:0.#} per day.", $"Vende rápido: cerca de {v:0.#} por dia."));
-        else if (r.DaysLikely > 7) Con(T($"Slow for this quantity: the world buys about {v:0.#} per day.", $"Lento para essa quantidade: o mundo compra cerca de {v:0.#} por dia."));
+        else if (v >= 1) Pro(T($"Constant demand: the world buys about {v:0.#} per day.", $"Procura constante: o mundo compra cerca de {v:0.#} por dia."));
+        else if (v < 1 / 3.0) Con(T($"Slow seller: the world buys about {v:0.#} per day.", $"Vende devagar: o mundo compra cerca de {v:0.#} por dia."));
 
         if (v > 0 && supplyDays > 5) Con(T($"Crowded: {r.CompetingUnits:N0} units already for sale near your price ({supplyDays:0} days of demand).", $"Muita concorrência: {r.CompetingUnits:N0} unidades já à venda perto do seu preço ({supplyDays:0} dias de procura)."));
         else if (v > 0 && supplyDays <= 1.5) Pro(T("Little competition near your price.", "Pouca concorrência perto do seu preço."));
@@ -243,14 +232,12 @@ public static class GilAnalyzer
             Con(T("The cheapest offer today is well above what people usually pay. Do not count on that price.", "A oferta mais barata de hoje está bem acima do que costumam pagar. Não conte com esse preço."));
         else if (basis.Median > 0 && r.Lowest is { } l && l < basis.Median * 0.8)
             Con(T("Someone is selling well below the usual price. It may be worth waiting for that offer to go.", "Tem gente vendendo bem abaixo do normal. Pode valer esperar essa oferta sair."));
-        if (r.SuggestedQty > 0 && x.Qty > r.SuggestedQty * 3)
-            Con(T($"Quantity is high for this world. Try up to {r.SuggestedQty:N0}.", $"Quantidade alta para esse mundo. Tente até {r.SuggestedQty:N0}."));
         if (age > TimeSpan.FromHours(24)) Con(T($"Old data: updated {(int)age.TotalHours} h ago. Open the item on the Market Board to refresh it.", $"Dados antigos: atualizados há {(int)age.TotalHours} h. Abra o item no Market Board para atualizar."));
 
         // ---------- veredito ----------
         r.Verdict = !x.CostComplete || w30.Sales < 3 ? Verdict.Unknown
             : r.ProfitExpected <= 0 ? Verdict.Bad
-            : r.Safety >= 65 && r.Roi >= 0.15 && r.DaysLikely <= 7 ? Verdict.Good
+            : r.Safety >= 65 && r.Roi >= 0.15 && r.YourPerDay >= 0.3 ? Verdict.Good
             : r.Safety >= 40 && r.Roi >= 0.05 ? Verdict.Caution
             : Verdict.Risky;
     }
