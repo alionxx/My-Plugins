@@ -73,6 +73,35 @@ public static class Universalis
         return result;
     }
 
+    /// <summary>Ofertas e vendas (até 30 dias) de um item no mundo, para a aba Gil Making. Sem cache: a análise pede dados de agora.</summary>
+    public static async Task<Gil.MarketData> Market(string world, uint id)
+    {
+        var now = GetWithRetry($"api/v2/{Uri.EscapeDataString(world)}/{id}?listings=100&entries=0");
+        var past = GetWithRetry($"api/v2/history/{Uri.EscapeDataString(world)}/{id}?entriesWithin={30 * 86400}&entriesToReturn=5000");
+        using var cur = JsonDocument.Parse(await now);
+        using var his = JsonDocument.Parse(await past);
+        static bool Mannequin(JsonElement e) => e.TryGetProperty("onMannequin", out var m) && m.ValueKind == JsonValueKind.True;
+        var offers = cur.RootElement.GetProperty("listings").EnumerateArray().Where(l => !Mannequin(l))
+            .Select(l => new Gil.MarketOffer(l.GetProperty("pricePerUnit").GetInt64(), l.GetProperty("quantity").GetInt32(), l.GetProperty("hq").GetBoolean(),
+                l.GetProperty("retainerName").GetString() ?? "")).ToList();
+        var sales = his.RootElement.GetProperty("entries").EnumerateArray().Where(s => !Mannequin(s))
+            .Select(s => new Gil.Sale(s.GetProperty("pricePerUnit").GetInt64(), s.GetProperty("quantity").GetInt32(), s.GetProperty("hq").GetBoolean(),
+                DateTimeOffset.FromUnixTimeSeconds(s.GetProperty("timestamp").GetInt64()).UtcDateTime)).ToList();
+        var updated = DateTimeOffset.FromUnixTimeMilliseconds(cur.RootElement.GetProperty("lastUploadTime").GetInt64()).UtcDateTime;
+        return new Gil.MarketData(offers, sales, updated);
+    }
+
+    /// <summary>Ofertas de um item no escopo; 'hq' filtra só HQ.</summary>
+    public static async Task<List<Listing>> Offers(string scope, uint id, bool hq)
+    {
+        using var doc = JsonDocument.Parse(await GetWithRetry($"api/v2/{scope}/{id}?listings=100&entries=0{(hq ? "&hq=1" : "")}"));
+        return doc.RootElement.GetProperty("listings").EnumerateArray().Select(l =>
+        {
+            var w = l.GetProperty("worldName").GetString()!;
+            return new Listing(w, WorldDc.GetValueOrDefault(w, "?"), l.GetProperty("pricePerUnit").GetInt64(), l.GetProperty("quantity").GetInt32());
+        }).OrderBy(l => l.Price).ToList();
+    }
+
     static async Task FetchChunk(string scope, List<Need> chunk, Dictionary<uint, List<Listing>> result)
     {
         int listings = chunk.Max(n => n.Qty) >= 200 ? 300 : 100;   // pedidos grandes precisam de mais ofertas

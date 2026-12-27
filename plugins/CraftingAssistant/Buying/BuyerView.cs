@@ -1012,7 +1012,7 @@ public class BuyerView
 
     // ===================== calculo =====================
     /// <summary>Rota mais barata para 'list' com o servidor e os limites desta aba. Também usada pela aba Fazer tudo.</summary>
-    public async Task<PlanResult> PlanAsync(List<Need> list, Action<string> progress)
+    public async Task<PlanResult> PlanAsync(List<Need> list, Action<string> progress, bool anyOverspend = false)
     {
         await Universalis.LoadMeta();
         if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) throw new InvalidOperationException(Loc.F("DC '{0}' não encontrado.", homeDc));
@@ -1025,10 +1025,22 @@ public class BuyerView
             var terr = Game.Territory;
             vendorFor = id => CrystalTracker.IsCrystal(id) ? null : Vendors.Find(id, terr);
         }
-        var p = Planner.Build(list, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => maxOverspend, vendorFor);
+        var p = Planner.Build(list, offers, homeDc, homeWorld, crossDc, worldPenalty, dcPenalty, _ => anyOverspend ? long.MaxValue : maxOverspend, vendorFor);
         return p with { Deposits = Planner.PlanDeposits(p.Stops, crystals.InInventory, cfg.CrystalCap - buyer.CrystalMargin) };
     }
 
+    /// <summary>Quanto custa comprar o item já pronto no seu data center (ou região), com a taxa. Null = não há essa quantidade.</summary>
+    public async Task<(long Cost, string Worlds)?> ReadyMadeAsync(uint id, int qty, bool hq)
+    {
+        await Universalis.LoadMeta();
+        if (!Universalis.DcRegion.TryGetValue(homeDc, out var region)) return null;
+        var avoid = AutoBuyer.ParseWorlds(cfg.AvoidWorlds);
+        var offers = (await Universalis.Offers(crossDc ? region : homeDc, id, hq)).Where(l => !avoid.Contains(l.World)).ToList();
+        if (Planner.Cheapest(offers, qty) is not { } best) return null;
+        return (Gil.GilAnalyzer.WithBuyerTax(best.cost), string.Join(", ", best.idx.Select(i => offers[i].World).Distinct()));
+    }
+
+    public string HomeWorld => homeWorld;
     public bool HomeReady => homeDc != "" && homeWorld != "";
     public string HomeLabel => HomeReady ? $"{homeWorld} ({homeDc})" : "";
 
