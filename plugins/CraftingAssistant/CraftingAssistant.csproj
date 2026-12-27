@@ -1,0 +1,17 @@
+<Project Sdk="Dalamud.NET.Sdk">
+  <PropertyGroup>
+    <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
+    <Version>0.1.0.0</Version>
+    <Name>Crafting Assistant</Name>
+    <Punchline>Planejar, comprar e craftar numa janela só.</Punchline>
+    <Description>Junta Craft Planner, Teamcraft Buyer e Artisan Assister em um plugin com três abas. Planejar: listas, materiais e o que falta no inventário e nos retainers. Comprar: rota mais barata no Market Board (Universalis) e em vendedores NPC, com viagem pelo Lifestream. Craftar: divide crafts grandes em etapas e roda tudo com o Artisan. Na primeira vez, importa as listas e configurações dos três plugins antigos. Comando: /cassist.</Description>
+    <Tags>crafting;workshop;inventory;marketboard;crystals;artisan;retainer</Tags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ícone mostrado pelo Dalamud (vai junto no pacote) -->
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
