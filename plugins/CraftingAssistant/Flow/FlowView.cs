@@ -46,9 +46,8 @@ public sealed class FlowView
     {
         if (flow.Phase != lastPhase) { lastPhase = flow.Phase; picked = null; }   // mudou de fase: volta a acompanhar a etapa atual
         int none = 0;
-        Cover("flow", T("Do it all", "Fazer tudo"), StatusText(), Array.Empty<(FontAwesomeIcon, string, string?, Vector4)>(), ref none, ActionsWidth(), DrawActions);
-        Gap(4);
-        Page("##flow", () =>
+        Cover("flow", T("Do it all", "Fazer tudo"), StatusText(), Array.Empty<(FontAwesomeIcon, string, string?, Vector4)>(), ref none);
+        Desk("##flow", () =>
         {
             // embaixo dos produtos: os avisos somem quando a lista muda, e os cartões não podem pular sob o mouse
             DrawProducts();
@@ -56,7 +55,9 @@ public sealed class FlowView
             DrawNotices();
             Gap(6);
             Panel("##journey", DrawJourney);
-        });
+            // antes do cálculo: o que a lista usa
+            if (!Busy && (flow.Phase == FlowPhase.Idle || Stale)) planner.View.DrawNeeds(List);
+        }, Acts(), DrawInfo, DrawOptions);
     }
 
     string StatusText()
@@ -81,41 +82,53 @@ public sealed class FlowView
         : flow.ToBuy.Count > 0 ? T($"Buy and craft (~{Gil(flow.TotalGil)})", $"Comprar e craftar (~{Gil(flow.TotalGil)})") : T("Craft", "Craftar");
     bool CanStart => flow.Phase == FlowPhase.Ready && !Stale;
 
-    float ActionsWidth()
+    List<Act> Acts()
     {
-        var w = OptionsWidth;
-        if (!buyerView.HomeReady) return w + 8 * S + Widgets.ButtonWidth(null, T("Choose world", "Escolher mundo"));
-        if (!flow.Running) w += 8 * S + Widgets.ButtonWidth(null, CalcText);
-        if (CanStart) w += 8 * S + Widgets.ButtonWidth(null, StartText);
-        return w;
-    }
-
-    void DrawActions()
-    {
+        var acts = new List<Act>();
+        if (flow.Running) return acts;
         if (!buyerView.HomeReady)
         {
-            if (Widgets.Button("goBuy", null, T("Choose world", "Escolher mundo"), ButtonKind.Primary)) OpenTab(Tab.Buy);
-            ImGui.SameLine(0, 8 * S);
+            acts.Add(new Act("goBuy", T("Choose world", "Escolher mundo"), ButtonKind.Primary, () => OpenTab(Tab.Buy)));
+            return acts;
         }
-        else
+        if (CanStart)
         {
-            if (CanStart)
-            {
-                var why = flow.Blocker();
-                if (Widgets.Button("start", null, StartText, ButtonKind.Primary, 0, why, why != null)) flow.Start();
-                ImGui.SameLine(0, 8 * S);
-            }
-            if (!flow.Running)
-            {
-                // depois de calculado, o botão principal passa a ser o de iniciar
-                var calculating = flow.Phase == FlowPhase.Calculating;
-                if (Widgets.Button("calc", null, CalcText, CanStart ? ButtonKind.Secondary : ButtonKind.Primary, 0,
-                        flow.OthersBusy ? T("Wait for the current purchase or craft to finish.", "Espere a compra ou o craft atual terminar.") : null, calculating || flow.OthersBusy || List.Entries.Count == 0))
-                    flow.Calculate(List.Entries.Select(e => new CraftEntry { ItemId = e.ItemId, Quantity = e.Quantity, Kind = (Crafting.EntryKind)(int)e.Kind }).ToList(), Signature());
-                ImGui.SameLine(0, 8 * S);
-            }
+            var why = flow.Blocker();
+            acts.Add(new Act("start", StartText, ButtonKind.Primary, () => flow.Start(), why != null, why));
         }
-        OptionsButton("flowOpt", DrawOptions, 340);
+        // depois de calculado, o botão principal passa a ser o de iniciar
+        acts.Add(new Act("calc", CalcText, CanStart ? ButtonKind.Secondary : ButtonKind.Primary,
+            () => flow.Calculate(List.Entries.Select(e => new CraftEntry { ItemId = e.ItemId, Quantity = e.Quantity, Kind = (Crafting.EntryKind)(int)e.Kind }).ToList(), Signature()),
+            flow.Phase == FlowPhase.Calculating || flow.OthersBusy || List.Entries.Count == 0,
+            flow.OthersBusy ? T("Wait for the current purchase or craft to finish.", "Espere a compra ou o craft atual terminar.") : null));
+        return acts;
+    }
+
+    // resumo do painel: antes, o que o botão faz; depois, o preço e o tamanho do trabalho; rodando, o andamento
+    void DrawInfo()
+    {
+        if (flow.Running)
+        {
+            var (got, need) = BuyProgress();
+            var buying = flow.Phase == FlowPhase.Buying;
+            var part = buying ? need == 0 ? 0 : (float)got / need : runner.TotalCrafts == 0 ? 0 : (float)runner.CraftsFinished / runner.TotalCrafts;
+            Title(buying ? T("Buying", "Comprando") : T("Crafting", "Craftando"));
+            BigGauge(part, flow.Paused ? Theme.Warning : Theme.Accent, $"{part * 100:0}%", buying ? $"{Gil(got)}/{Gil(need)}" : $"{Gil(runner.CraftsFinished)}/{Gil(runner.TotalCrafts)}");
+            return;
+        }
+        if (flow.Plan is not { } p || flow.Phase == FlowPhase.Calculating || Stale)
+        {
+            var count = List.Entries.Count;
+            Widgets.FontText(Plugin.Fonts.Title, flow.Phase == FlowPhase.Calculating ? T("Calculating...", "Calculando...") : count == 0 ? T("Choose what to craft", "Escolha o que craftar")
+                : Stale ? T("The list changed", "A lista mudou") : T($"{count} product(s)", count == 1 ? "1 produto" : $"{count} produtos"), Theme.Text);
+            Wrap(T("Calculates materials, price and steps. Nothing is bought yet.", "Calcula materiais, preço e etapas. Nada é comprado ainda."), Theme.TextDim);
+            return;
+        }
+        Widgets.FontText(Plugin.Fonts.Huge, Gil(flow.TotalGil), Theme.Text);
+        Widgets.Dim(T("gil, with the 5% tax", "gil, já com a taxa de 5%"));
+        Gap(4);
+        Facts(122, (32, flow.ToBuy.Count.ToString(), T("to buy", "para comprar")), (47, p.Batches.Count.ToString(), T("steps", "etapas")),
+            (95, Gil(p.Batches.Sum(b => b.TotalCrafts)), "crafts"), (65, (flow.Route?.Stops.Count ?? 0).ToString(), T("worlds", "servidores")));
     }
 
     void DrawOptions()
@@ -235,9 +248,11 @@ public sealed class FlowView
         var w = Avail; var line = ImGui.GetTextLineHeight();
         var stages = Enum.GetValues<Stage>();
         var slot = w / stages.Length;
-        var icon = MathF.Min(64 * S, slot - 14 * S);
+        var icon = MathF.Min((idle ? 84 : 68) * S, slot - 14 * S);
+        // antes de calcular, cada passo explica o que faz
+        var hints = stages.Select(s => idle && slot > 120 * S ? Widgets.WrapLines(Node(s).Hint, slot - 24 * S) : new List<string>()).ToArray();
         var top = 8 * S;
-        var h = top + icon + 10 * S + line * 2 + 12 * S;
+        var h = top + icon + 10 * S + line * (hints.Max(l => l.Count) + 2) + 12 * S;
         var midY = start.Y + top + icon / 2;
 
         // o caminho: fica colorido até onde já chegou
@@ -275,7 +290,8 @@ public sealed class FlowView
             void Center(string t, float y, Vector4 color) { t = Widgets.Ellipsize(t, slot - 4 * S); dl.AddText(new Vector2(cx - ImGui.CalcTextSize(t).X / 2, y), color.U32(), t); }
             var ty = p.Y + icon + 10 * S;
             Center(name, ty, st == StageState.Waiting && !idle && !hovered ? Theme.TextDim : Theme.Text);
-            Center(value != "" ? value : idle ? $"{i + 1}" : stateText, ty + line, value != "" && st == StageState.Working ? Theme.Accent : Theme.TextMute);
+            if (hints[i].Count > 0) for (var k = 0; k < hints[i].Count; k++) Center(hints[i][k], ty + line * (k + 1) + 4 * S, Theme.TextDim);
+            else Center(value != "" ? value : idle ? $"{i + 1}" : stateText, ty + line, value != "" && st == StageState.Working ? Theme.Accent : Theme.TextMute);
             if (hovered) Widgets.Tooltip(idle ? hint : $"{name}: {stateText}\n{hint}");
         }
         ImGui.SetCursorScreenPos(start);

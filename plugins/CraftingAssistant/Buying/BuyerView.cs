@@ -106,18 +106,20 @@ public class BuyerView
             (FontAwesomeIcon.Play, Loc.T("Execução"), null, default),
         };
         var mine = status != "" && planKind == (page == Page.Crystals ? RunKind.Crystals : RunKind.Items) && page != Page.Run;
-        var (sub, width, actions) = page switch
+        var sub = page switch
         {
-            Page.Crystals => (mine ? status : T("Keep your crystals always stocked.", "Mantenha os seus cristais sempre abastecidos."), CrystalWidth(), (Action?)CrystalActions),
-            Page.Run => (buyer.State == Step.Idle ? T("Follow the purchase here.", "Acompanhe a compra por aqui.") : StepText(buyer.State), 0f, null),
-            _ => (mine ? status : T("The cheapest route through the worlds.", "A rota mais barata entre os servidores."), ItemWidth(), ItemActions),
+            Page.Run => buyer.State == Step.Idle ? T("Follow the purchase here.", "Acompanhe a compra por aqui.") : StepText(buyer.State),
+            _ when mine => status,
+            Page.Crystals => T("Keep your crystals always stocked.", "Mantenha os seus cristais sempre abastecidos."),
+            _ => T("The cheapest route through the worlds.", "A rota mais barata entre os servidores."),
         };
-        if (Cover("buyPages", T("Buy", "Comprar"), sub, tabs, ref sel, width, actions)) page = (Page)sel;
+        if (Cover("buyPages", T("Buy", "Comprar"), sub, tabs, ref sel)) page = (Page)sel;
+        var wide = DeskWide;
         switch (page)
         {
-            case Page.Crystals: Page("##crys", DrawCrystals); break;
+            case Page.Crystals: Desk("##crys", DrawCrystals, CrystalActs(), DrawWhere); break;
             case Page.Run: Page("##run", DrawRun); break;
-            default: Page("##items", DrawItems); break;
+            default: Desk("##items", () => DrawItems(wide), ItemActs(), DrawWhere, TripOptions); break;
         }
     }
 
@@ -126,21 +128,13 @@ public class BuyerView
     bool RouteReady => HasRoute && planKind == RunKind.Items && buyer.State == Step.Idle;   // com rota pronta, o botão principal é o de iniciar
     string StartText => buyer.DryRun ? Loc.T("Iniciar simulação") : Loc.T("Iniciar compra");
     string CalcText => loading ? Loc.T("Calculando...") : HasRoute && planKind == RunKind.Items ? T("Calculate again", "Calcular de novo") : T("Calculate route", "Calcular rota");
-    float ItemWidth() => Widgets.ButtonWidth(null, CalcText) + (RouteReady ? Widgets.ButtonWidth(null, StartText) + 8 * S : 0) + 8 * S + OptionsWidth;
-
-    void ItemActions()
+    List<Act> ItemActs()
     {
-        if (RouteReady)
-        {
-            if (Widgets.Button("startRoute", null, StartText, ButtonKind.Primary)) StartRun();
-            ImGui.SameLine(0, 8 * S);
-        }
+        var acts = new List<Act>();
+        if (RouteReady) acts.Add(new Act("startRoute", StartText, ButtonKind.Primary, () => StartRun()));
         var ready = !loading && !string.IsNullOrWhiteSpace(input) && HomeReady && Universalis.WorldDc.Count > 0 && buyer.State == Step.Idle;
-        if (Widgets.Button("calc", null, CalcText, RouteReady ? ButtonKind.Secondary : ButtonKind.Primary, 0,
-                buyer.State != Step.Idle ? Loc.T("Espere a execução atual terminar.") : null, !ready))
-            CalculateItems();
-        ImGui.SameLine(0, 8 * S);
-        OptionsButton("buyOpt", TripOptions, 360);
+        acts.Add(new Act("calc", CalcText, RouteReady ? ButtonKind.Secondary : ButtonKind.Primary, CalculateItems, !ready, buyer.State != Step.Idle ? Loc.T("Espere a execução atual terminar.") : null));
+        return acts;
     }
 
     void TripOptions()
@@ -158,9 +152,11 @@ public class BuyerView
             if (Widgets.Toggle("dryOpt", Loc.T("Simulação (não compra nada)"), ref dry, Loc.T("Percorre a rota sem comprar. Desligada por padrão."))) buyer.DryRun = dry;
     }
 
-    void DrawItems()
+    void DrawItems(bool wide)
     {
-        Panels("##in", 720, (1.5f, DrawList), (1, DrawWhere));
+        // na janela larga, "onde comprar" fica no painel ao lado
+        if (wide) Panel("##in", DrawList); else Panels("##in", 720, (1.5f, DrawList), (1, DrawWhere));
+        DrawSources();
         DrawRoute();
     }
 
@@ -181,12 +177,16 @@ public class BuyerView
             return;
         }
         var lines = input.Split('\n').Count(l => !string.IsNullOrWhiteSpace(l));
-        Art.Mosaic("need", parsed.Select(n => new Tile(IconOf(n.Id), n.Name, FmtGil(n.Qty), $"{n.Qty:N0}x")).ToList(), 48, Math.Max(8, 2 * (int)((Avail + 6 * S) / (54 * S))));
+        if (parsed.Count <= (HasRoute ? 24 : 60) && Avail > 420 * S) ItemGrid("need", parsed.Select(n => new Tile(IconOf(n.Id), n.Name, FmtGil(n.Qty), $"{n.Qty:N0}x")).ToList());
+        else Art.Mosaic("need", parsed.Select(n => new Tile(IconOf(n.Id), n.Name, FmtGil(n.Qty), $"{n.Qty:N0}x")).ToList(), 56, Math.Max(8, 4 * (int)((Avail + 6 * S) / (62 * S))));
         if (parsed.Count < lines) Widgets.Muted(T($"{lines} lines read", $"{lines} linhas lidas"));
         Gap(2);
         if (Widgets.Button("edit", null, T("Edit list", "Editar lista"))) editing = true;
         ImGui.SameLine(0, 4 * S);
         if (Widgets.Button("wipe", null, Loc.T("Limpar"), ButtonKind.Ghost)) { input = ""; status = ""; }
+        if (replaced == null) return;
+        SameLineIf(Widgets.ButtonWidth(null, T("Previous list", "Lista anterior")), 4 * S);
+        if (Widgets.Button("undoList", null, T("Previous list", "Lista anterior"), ButtonKind.Ghost, 0, T("Brings back what was here before.", "Traz de volta o que estava aqui antes."))) { input = replaced; replaced = null; status = ""; }
     }
 
     void DrawWhere()
@@ -235,6 +235,43 @@ public class BuyerView
                 if (ImGui.Selectable(wd + "##w_" + wd, wd == homeWorld)) homeWorld = wd;
             ImGui.EndCombo();
         }
+    }
+
+    // ===================== sem rota: de onde tirar a lista =====================
+    /// <summary>O que falta na lista aberta em Planejar: nome da lista e itens (definido pela MainWindow).</summary>
+    public Func<(string Name, List<(uint Id, string Name, uint Icon, long Missing)> Items)>? PlannerMissing { get; set; }
+
+    string? replaced;   // a lista que estava aqui antes de trocar pela do Planejar
+
+    void DrawSources()
+    {
+        if (HasRoute || loading || buyer.State != Step.Idle) return;
+        if (PlannerMissing?.Invoke() is { Items.Count: > 0 } from)
+        {
+            var text = string.Join("\n", from.Items.Select(i => $"{i.Missing}x {i.Name}"));
+            if (text != input)
+                Panel("##fromPlan", () =>
+                {
+                    Title(T($"Missing in Plan: {from.Name}", $"O que falta em Planejar: {from.Name}") + $" ({from.Items.Count})", T("Materials and crystals you still do not have for the list open in the Plan tab.", "Materiais e cristais que você ainda não tem para a lista aberta na aba Planejar."));
+                    if (Widgets.Button("usePlan", null, T("Use these items", "Usar estes itens"), ButtonKind.Secondary, MathF.Min(260 * S, Avail),
+                            T("Puts these items in the list above, in place of what is there.", "Coloca estes itens na lista de cima, no lugar do que está lá."), false, null, 46 * S))
+                    {
+                        replaced = string.IsNullOrWhiteSpace(input) ? null : input;
+                        input = text; editing = false; status = "";
+                    }
+                    Gap(4);
+                    ItemGrid("plan", from.Items.Select(i => new Tile(i.Icon, i.Name, T($"{i.Missing:N0} missing", $"faltam {i.Missing:N0}"))).ToList());
+                });
+        }
+        var goals = cfg.CrystalTargets.Select(kv => (Id: kv.Key, Missing: kv.Value - crystals.Total(kv.Key))).Where(c => c.Missing > 0).OrderBy(c => c.Id).ToList();
+        if (goals.Count > 0)
+            Panel("##fromCrys", () =>
+            {
+                Title(T("Crystal goals", "Metas de cristais") + $" ({goals.Count})", T("What is missing to reach the goals of the Crystals page.", "O que falta para chegar nas metas da página Cristais."));
+                if (ItemGrid("goals", goals.Select(c => new Tile(IconOf(c.Id), CrystalTracker.NameOf(c.Id), T($"{c.Missing:N0} missing", $"faltam {c.Missing:N0}"))).ToList()) >= 0) page = Page.Crystals;
+                Gap(4);
+                if (Widgets.Button("goCrys", null, T("Open crystals", "Abrir cristais"), ButtonKind.Secondary, MathF.Min(260 * S, Avail), null, false, null, 46 * S)) page = Page.Crystals;
+            });
     }
 
     // ===================== Rota =====================
@@ -359,24 +396,16 @@ public class BuyerView
 
     string CrysText => loading ? Loc.T("Calculando...") : T("Calculate crystal route", "Calcular rota de cristais");
     bool CrysRoute => HasRoute && planKind == RunKind.Crystals && buyer.State == Step.Idle;
-    float CrystalWidth() => Widgets.ButtonWidth(null, CrysText) + 8 * S + (CrysRoute ? Widgets.ButtonWidth(null, StartText) : Widgets.ButtonWidth(null, Loc.T("Importar da lista")));
-
-    void CrystalActions()
+    List<Act> CrystalActs()
     {
-        if (CrysRoute)
-        {
-            if (Widgets.Button("startCrys", null, StartText, ButtonKind.Primary)) StartRun();
-            ImGui.SameLine(0, 8 * S);
-        }
+        var acts = new List<Act>();
+        if (CrysRoute) acts.Add(new Act("startCrys", StartText, ButtonKind.Primary, () => StartRun()));
         bool ready = !loading && buyer.State == Step.Idle && CrystalsMissingKinds() > 0 && HomeReady && Universalis.WorldDc.Count > 0;
-        if (Widgets.Button("calcCrys", null, CrysText, CrysRoute ? ButtonKind.Secondary : ButtonKind.Primary, 0,
-                string.IsNullOrEmpty(homeWorld) ? Loc.T("Escolha o mundo de origem na página Lista.") : null, !ready))
-            CalculateCrystals();
-        if (CrysRoute) return;
-        ImGui.SameLine(0, 8 * S);
-        if (Widgets.Button("importCrys", null, Loc.T("Importar da lista"), ButtonKind.Secondary, 0,
-                Loc.T("Copia as linhas de cristais da lista colada na página Lista para as metas.")))
-            ImportCrystalsFromList();
+        acts.Add(new Act("calcCrys", CrysText, CrysRoute ? ButtonKind.Secondary : ButtonKind.Primary, CalculateCrystals, !ready,
+            string.IsNullOrEmpty(homeWorld) ? Loc.T("Escolha o mundo de origem na página Lista.") : null));
+        if (!CrysRoute) acts.Add(new Act("importCrys", Loc.T("Importar da lista"), ButtonKind.Secondary, ImportCrystalsFromList, false,
+            Loc.T("Copia as linhas de cristais da lista colada na página Lista para as metas.")));
+        return acts;
     }
 
     void DrawCrystals()
@@ -395,6 +424,7 @@ public class BuyerView
         if (need > 0)
         {
             Widgets.Progress((float)(need - missing) / need, missing == 0 ? Theme.Success : Theme.Accent, -1, 8);
+            ImGui.AlignTextToFramePadding();
             Widgets.Dim(missing == 0 ? T("You have everything.", "Você tem tudo.") : T($"{missing:N0} still to buy", $"faltam {missing:N0}"));
             var zero = Loc.T("Zerar metas");
             ImGui.SameLine();
@@ -499,7 +529,7 @@ public class BuyerView
                         (112, Dur(buyer.Elapsed), running ? Loc.F("restam ~{0}", Dur(buyer.Remaining())) : Loc.T("Tempo")),
                         (32, buyer.Deposits.ToString(), buyer.PlannedDeposits > 0 ? Loc.F("de ~{0} previstos", buyer.PlannedDeposits) : Loc.T("Depósitos")));
                 if (running) { Widgets.Muted(Loc.F("Termina por volta de {0}", (DateTime.Now + buyer.Remaining()).ToString("HH:mm"))); return; }
-                if (Widgets.Button("start", null, StartText, ButtonKind.Primary, 200 * S, HasRoute ? null : Loc.T("Calcule uma rota primeiro."), !HasRoute)) StartRun();
+                if (Widgets.Button("start", null, StartText, ButtonKind.Primary, MathF.Min(320 * S, Avail), HasRoute ? null : Loc.T("Calcule uma rota primeiro."), !HasRoute, null, 52 * S)) StartRun();
                 var dry = buyer.DryRun;
                 if (Widgets.Toggle("dry", Loc.T("Simulação (não compra nada)"), ref dry, Loc.T("Percorre a rota sem comprar. Desligada por padrão."))) buyer.DryRun = dry;
             }));

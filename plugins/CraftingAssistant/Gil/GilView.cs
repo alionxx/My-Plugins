@@ -85,17 +85,18 @@ public sealed class GilView
             (FontAwesomeIcon.Binoculars, T("Hunter", "Caçador"), null, default),
             (FontAwesomeIcon.History, T("My sales", "Minhas vendas"), open > 0 ? open.ToString() : null, Theme.TextMute),
         };
-        var (sub, width, actions) = mode switch
+        var sub = mode switch
         {
-            Mode.Analyze => (T("Is it worth crafting to sell?", "Vale a pena craftar para vender?"), 260 * S + 8 * S + OptionsWidth, (Action?)SearchActions),
-            Mode.Hunt => (T("Finds what gives the most gil among everything you can craft.", "Acha o que mais dá gil entre tudo o que você pode craftar."), HuntWidth(), HuntActions),
-            _ => (T("What was forecast and what you really earned.", "O que estava previsto e o que você ganhou de verdade."), 0f, null),
+            Mode.Analyze => T("Is it worth crafting to sell?", "Vale a pena craftar para vender?"),
+            Mode.Hunt => T("Finds what gives the most gil among everything you can craft.", "Acha o que mais dá gil entre tudo o que você pode craftar."),
+            _ => T("What was forecast and what you really earned.", "O que estava previsto e o que você ganhou de verdade."),
         };
-        if (Cover("gilMode", "Gil Making", sub, tabs, ref sel, width, actions)) mode = (Mode)sel;
+        if (Cover("gilMode", "Gil Making", sub, tabs, ref sel)) mode = (Mode)sel;
+        var wide = DeskWide;
         switch (mode)
         {
             case Mode.Analyze: Page("##an", DrawAnalysis); break;
-            case Mode.Hunt: Page("##hu", DrawHunt); break;
+            case Mode.Hunt: Desk("##hu", () => DrawHunt(wide), HuntActs(), wide ? HuntWhere : null, HuntOptions); break;
             default: Page("##hi", DrawHistory); break;
         }
     }
@@ -129,11 +130,23 @@ public sealed class GilView
     }
 
     // ===================== escolher =====================
-    void SearchActions()
+    // busca grande, na largura da tela, com as opções do cálculo ao lado
+    void DrawSearch()
     {
-        Widgets.SearchBox("gilSearch", ref search, T("Search item...", "Buscar item..."), 260 * S);
+        var text = T("Options", "Opções");
+        var h = 48 * S;
+        var ow = Widgets.ButtonWidth(null, text) + 16 * S;
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X, (h - ImGui.GetTextLineHeight()) / 2));
+        Widgets.SearchBox("gilSearch", ref search, T("Search an item to analyze...", "Busque um item para analisar..."), Avail - ow - 8 * S);
+        ImGui.PopStyleVar();
         ImGui.SameLine(0, 8 * S);
-        OptionsButton("gilOpt", CostOptions, 340);
+        if (Widgets.Button("gilOpt", null, text, ButtonKind.Secondary, ow, height: h)) ImGui.OpenPopup("##gilOptPop");
+        ImGui.SetNextWindowPos(ImGui.GetItemRectMax() + new Vector2(0, 4 * S), ImGuiCond.Appearing, new Vector2(1, 0));
+        ImGui.SetNextWindowSize(new Vector2(340 * S, 0));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16, 14) * S);
+        if (ImGui.BeginPopup("##gilOptPop")) { CostOptions(); ImGui.EndPopup(); }
+        ImGui.PopStyleVar();
+        Gap(4);
     }
 
     void CostOptions()
@@ -175,33 +188,8 @@ public sealed class GilView
     // itens para escolher: ícone grande e nome, em colunas
     (uint Id, EntryKind Kind)? PickCards(string id, List<(uint Id, EntryKind Kind, uint Icon, string Name, string Sub)> items)
     {
-        (uint, EntryKind)? picked = null;
-        var gap = 8 * S;
-        var avail = Avail;
-        var cols = Math.Max(1, (int)((avail + gap) / (220 * S + gap)));
-        var w = (avail - gap * (cols - 1)) / cols;
-        var h = 60 * S;
-        var line = ImGui.GetTextLineHeight();
-        var start = ImGui.GetCursorScreenPos();
-        var dl = ImGui.GetWindowDrawList();
-        for (int i = 0; i < items.Count; i++)
-        {
-            var it = items[i];
-            var p = start + new Vector2(i % cols * (w + gap), i / cols * (h + gap));
-            ImGui.SetCursorScreenPos(p);
-            if (ImGui.InvisibleButton($"##{id}{i}", new Vector2(w, h)) && !service.Busy) picked = (it.Id, it.Kind);
-            var hovered = ImGui.IsItemHovered();
-            dl.AddRectFilled(p, p + new Vector2(w, h), (hovered ? Theme.Surface3 : Theme.Surface2).U32(), 6 * S);
-            Art.DrawTile(dl, p + new Vector2(6, 6) * S, 48 * S, new Tile(it.Icon, it.Name), hovered);
-            var tw = w - 72 * S;
-            var name = Widgets.Ellipsize(it.Name, tw);
-            dl.AddText(p + new Vector2(64 * S, h / 2 - line), Theme.Text.U32(), name);
-            dl.AddText(p + new Vector2(64 * S, h / 2 + 1 * S), Theme.TextMute.U32(), Widgets.Ellipsize(it.Sub, tw));
-            if (name != it.Name) Tip(it.Name);
-        }
-        ImGui.SetCursorScreenPos(start);
-        ImGui.Dummy(new Vector2(avail, Math.Max(0, (items.Count + cols - 1) / cols * (h + gap) - gap)));
-        return picked;
+        var hit = ItemGrid(id, items.Select(i => new Tile(i.Icon, i.Name, i.Sub)).ToList(), 220);
+        return hit >= 0 && !service.Busy ? (items[hit].Id, items[hit].Kind) : null;
     }
 
     void DrawLanding()
@@ -214,20 +202,50 @@ public sealed class GilView
             if (PickCards("mine", list.Take(24).Select(e => (e.ItemId, (EntryKind)(int)e.Kind, (uint)data.Icon(e.ItemId), data.Name(e.ItemId), $"{e.Quantity:N0}x")).ToList()) is { } p) Analyze(p.Id, p.Kind, SellHq(p.Id));
             if (list.Count < 2) return;
             Gap(6);
-            if (Widgets.Button("analyzeList", null, T("Compare all of them", "Comparar todos"), ButtonKind.Primary, 0, T("Analyzes every item of the list and ranks them.", "Analisa todos os itens da lista e faz um ranking."), service.Busy))
+            if (Widgets.Button("analyzeList", null, T("Compare all of them", "Comparar todos"), ButtonKind.Primary, MathF.Min(260 * S, Avail), T("Analyzes every item of the list and ranks them.", "Analisa todos os itens da lista e faz um ranking."), service.Busy, null, 46 * S))
                 service.Analyze(list.Select(e => (e.ItemId, (EntryKind)(int)e.Kind, SellHq(e.ItemId))).ToList(), useStock);
         });
+        DrawIntermediates();
+        var recent = history.Mine.Take(8).ToList();
+        if (recent.Count > 0)
+            Panel("##landSales", () =>
+            {
+                Title(T("Your last items", "Seus últimos itens"), T("Click to analyze again with today's prices.", "Clique para analisar de novo com os preços de hoje."));
+                if (PickCards("recent", recent.Select(r => (r.ItemId, r.Kind, (uint)data.Icon(r.ItemId), data.Name(r.ItemId) + (r.Hq ? " HQ" : ""), T($"{r.Sold:N0} of {r.Qty:N0} sold", $"{r.Sold:N0} de {r.Qty:N0} vendidos"))).ToList()) is { } p) Analyze(p.Id, p.Kind, SellHq(p.Id));
+            });
         Panel("##landHunt", () =>
         {
-            Title(T("No idea what to sell?", "Sem ideia do que vender?"));
-            if (Widgets.Button("goHunt", null, T("Open the hunter", "Abrir o caçador"), ButtonKind.Secondary)) mode = Mode.Hunt;
+            Title(T("No idea what to sell?", "Sem ideia do que vender?"), T("The hunter compares everything you can craft and shows what gives the most gil per day.", "O caçador compara tudo o que você pode craftar e mostra o que dá mais gil por dia."));
+            HuntWhere();
+            Gap(4);
+            var act = HuntActs()[0];
+            if (Widgets.Button("goHunt", null, act.Label, ButtonKind.Secondary, MathF.Min(260 * S, Avail), act.Tip, act.Disabled, null, 46 * S)) { mode = Mode.Hunt; act.Do(); }
         });
     }
+
+    // os intermediários da lista também se vendem: mais opções para analisar
+    void DrawIntermediates()
+    {
+        var kinds = recipeKinds ??= data.Searchable.GroupBy(e => e.ItemId).ToDictionary(g => g.Key, g => g.First().Kind);
+        var mids = planner.View.IntermediatesOf(planner.View.CurrentList).Where(i => kinds.ContainsKey(i.Id) && service.Sellable(i.Id)).Take(30).ToList();
+        if (mids.Count == 0) return;
+        Panel("##landMid", () =>
+        {
+            Title(T("Intermediates of this list", "Intermediários desta lista"), T("What you craft along the way can also be sold.", "O que você crafta no caminho também dá para vender."));
+            if (PickCards("mid", mids.Select(i => (i.Id, kinds[i.Id], (uint)data.Icon(i.Id), data.Name(i.Id), T($"{i.Required:N0} in the list", $"{i.Required:N0} na lista"))).ToList()) is { } p) Analyze(p.Id, p.Kind, SellHq(p.Id));
+            Gap(6);
+            if (Widgets.Button("analyzeMid", null, T("Compare all of them", "Comparar todos"), ButtonKind.Secondary, MathF.Min(260 * S, Avail), T("Analyzes all of these and ranks them.", "Analisa todos estes e faz um ranking."), service.Busy, null, 46 * S))
+                service.Analyze(mids.Select(i => (i.Id, kinds[i.Id], SellHq(i.Id))).ToList(), useStock);
+        });
+    }
+
+    Dictionary<uint, EntryKind>? recipeKinds;
 
     // ===================== análise =====================
     void DrawAnalysis()
     {
         if (HomeMissing()) return;
+        DrawSearch();
         if (search.Trim().Length >= 2) { DrawResults(); return; }
         if (DrawBusy()) return;
         if (service.Current is not { } rep) { DrawLanding(); return; }
@@ -337,15 +355,17 @@ public sealed class GilView
         if (!rep.CanCraft) Notice(T("You cannot craft this yet: job level or master book missing.", "Você ainda não consegue craftar isto: falta nível no job ou o livro de mestre."), Theme.Danger);
         if (!r.In.CostComplete) Notice(T("A material is not for sale, so the cost is incomplete.", "Um material não está à venda, então o custo está incompleto."), Theme.Danger);
         if (makeFor != rep) { makeFor = rep; makeQty = r.In.Qty; }
-        Widgets.Stepper("makeQty", ref makeQty, 1, 9999, 124 * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X, (46 * S - ImGui.GetTextLineHeight()) / 2));
+        Widgets.Stepper("makeQty", ref makeQty, 1, 9999, 160 * S);
         Tip(T("How many to make now", "Quantos fazer agora"));
         ImGui.SameLine(0, 8 * S);
-        if (Widgets.Button("make", null, T("Make this item", "Fazer este item"), r.Verdict is Verdict.Good or Verdict.Caution ? ButtonKind.Primary : ButtonKind.Secondary, 0,
+        if (Widgets.Button("make", null, T("Make this item", "Fazer este item"), r.Verdict is Verdict.Good or Verdict.Caution ? ButtonKind.Primary : ButtonKind.Secondary, MathF.Min(220 * S, Avail),
                 T("Puts the item in the \"Gil Making\" list and opens the Do it all tab.", "Coloca o item na lista \"Gil Making\" e abre a aba Fazer tudo."))) Make(rep);
         var track = T("I already made it", "Já fiz este item");
         SameLineIf(Widgets.ButtonWidth(null, track), 4 * S);
         if (Widgets.Button("track", null, track, ButtonKind.Ghost, 0,
                 T("Adds it to My sales, to compare this forecast with what you sell.", "Coloca em Minhas vendas, para comparar esta previsão com o que você vender."))) { history.Track(rep, makeQty, made: true); mode = Mode.History; }
+        ImGui.PopStyleVar();
     }
 
     static string DataAge(GilResult r)
@@ -543,30 +563,27 @@ public sealed class GilView
 
     // ===================== caçador =====================
     static string HuntText => T("Find opportunities", "Procurar oportunidades");
-    float HuntWidth() => (service.Hunting ? Widgets.ButtonWidth(null, T("Stop", "Parar")) : Widgets.ButtonWidth(null, HuntText)) + 8 * S + OptionsWidth;
-
-    void HuntActions()
+    List<Act> HuntActs()
     {
+        if (service.Hunting) return new() { new Act("stopHunt", T("Stop", "Parar"), ButtonKind.Danger, () => service.Cancel()) };
         bool nothing = gil.JobMask == 0 && !gil.Workshop;
-        if (service.Hunting) { if (Widgets.Button("stopHunt", null, T("Stop", "Parar"), ButtonKind.Danger)) service.Cancel(); }
-        else if (Widgets.Button("hunt", null, HuntText, ButtonKind.Primary, 0,
-                     nothing ? T("Choose at least one job.", "Escolha pelo menos um job.") : T("Takes a minute or two.", "Leva um ou dois minutos."), service.Busy || nothing || !buyer.HomeReady))
-            service.Hunt(gil.JobMask, gil.MinLevel, gil.Budget, gil.Workshop);
-        ImGui.SameLine(0, 8 * S);
-        OptionsButton("huntOpt", () =>
+        return new()
         {
-            Title(T("Limits", "Limites"));
-            int min = gil.MinLevel, budget = gil.Budget;
-            if (IntField(T("Minimum recipe level", "Nível mínimo da receita"), ref min, 1, 10, Avail)) { gil.MinLevel = Math.Clamp(min, 1, 100); save(); }
-            if (IntField(T("Most gil per purchase (0 = no limit)", "Máximo de gil por compra (0 = sem limite)"), ref budget, 10_000, 100_000, Avail, T("How much you accept to spend on materials at a time.", "Quanto você aceita gastar em materiais de cada vez."))) { gil.Budget = Math.Max(0, budget); save(); }
-        });
+            new Act("hunt", HuntText, ButtonKind.Primary, () => service.Hunt(gil.JobMask, gil.MinLevel, gil.Budget, gil.Workshop), service.Busy || nothing || !buyer.HomeReady,
+                nothing ? T("Choose at least one job.", "Escolha pelo menos um job.") : T("Takes a minute or two.", "Leva um ou dois minutos.")),
+        };
     }
 
-    void DrawHunt()
+    void HuntOptions()
     {
-        if (HomeMissing()) return;
-        Panel("##where", () =>
-        {
+        Title(T("Limits", "Limites"));
+        int min = gil.MinLevel, budget = gil.Budget;
+        if (IntField(T("Minimum recipe level", "Nível mínimo da receita"), ref min, 1, 10, Avail)) { gil.MinLevel = Math.Clamp(min, 1, 100); save(); }
+        if (IntField(T("Most gil per purchase (0 = no limit)", "Máximo de gil por compra (0 = sem limite)"), ref budget, 10_000, 100_000, Avail, T("How much you accept to spend on materials at a time.", "Quanto você aceita gastar em materiais de cada vez."))) { gil.Budget = Math.Max(0, budget); save(); }
+    }
+
+    void HuntWhere()
+    {
             using (ImRaii.Disabled(service.Busy))
             {
                 Title(T("Where to look", "Onde procurar"));
@@ -578,7 +595,13 @@ public sealed class GilView
                 var ws = gil.Workshop;
                 if (Widgets.Toggle("ws", label, ref ws, T("Submersible and airship parts, house walls and so on.", "Peças de submarino e de dirigível, paredes de casa etc."))) { gil.Workshop = ws; save(); }
             }
-        });
+    }
+
+    void DrawHunt(bool wide)
+    {
+        if (HomeMissing()) return;
+        // na janela larga, "onde procurar" fica no painel ao lado
+        if (!wide) Panel("##where", HuntWhere);
         DrawBusy();
         DrawRanking();
     }
@@ -591,7 +614,7 @@ public sealed class GilView
 
         // pódio: os três melhores
         var top = ranked.Take(3).ToList();
-        Panels("##podium", 620, top.Select((r, i) => (1f, (Action)(() => { if (DrawPodium(r, i)) Open(r); }))).ToArray());
+        Panels("##podium", 460, top.Select((r, i) => (1f, (Action)(() => { if (DrawPodium(r, i)) Open(r); }))).ToArray());
         var rest = ranked.Skip(3).ToList();
         if (rest.Count > 0)
             Panel("##rank", () =>

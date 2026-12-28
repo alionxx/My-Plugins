@@ -26,26 +26,76 @@ internal sealed class SettingsPage
 
     public void Draw()
     {
-        Cover("setTabs", T("Settings", "Ajustes"), T("Changes right away and is saved.", "Muda na hora e fica salvo."), new (FontAwesomeIcon, string, string?, Vector4)[]
+        var tabs = new (FontAwesomeIcon, string, string?, Vector4)[]
         {
             (FontAwesomeIcon.Cog, T("General", "Geral"), null, default),
             (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, default),
             (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), null, default),
             (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), null, default),
-        }, ref section);
-        Page($"##set{section}", () =>
-        {
-            switch (section)
+        };
+        // janela larga: tudo numa página só, em duas colunas, sem precisar trocar de aba
+        var all = Avail >= 990 * S;
+        Cover("setTabs", T("Settings", "Ajustes"), T("Changes right away and is saved.", "Muda na hora e fica salvo."), all ? Array.Empty<(FontAwesomeIcon, string, string?, Vector4)>() : tabs, ref section);
+        if (all)
+            Page("##setAll", () =>
             {
-                case 1: planner.DrawSettings(); break;
-                case 2: buyer.DrawSettings(); break;
-                case 3: crafter.DrawSettings(); break;
-                default: DrawGeneral(); break;
-            }
-        });
+                for (var i = 0; i < tabs.Length; i++)
+                {
+                    if (i > 0) Gap(10);
+                    Widgets.FontText(Plugin.Fonts.Title, tabs[i].Item2, Theme.Text);
+                    Gap(2);
+                    DrawSection(i);
+                }
+            });
+        else Page($"##set{section}", () => DrawSection(section));
 
         // salva quando nenhum controle está sendo arrastado
         if (dirty && !ImGui.IsAnyItemActive()) { dirty = false; cfg.Save(); }
+    }
+
+    void DrawSection(int i) => Columns($"s{i}", () =>
+    {
+        switch (i)
+        {
+            case 1: planner.DrawSettings(); break;
+            case 2: buyer.DrawSettings(); break;
+            case 3: crafter.DrawSettings(); break;
+            default: DrawGeneral(); break;
+        }
+    });
+
+    static void DrawPlugins()
+    {
+        Heading(T("Plugins it works with", "Plugins que ele usa"));
+        foreach (var (name, need, required) in new[]
+                 {
+                     ("Artisan", T("does the crafts", "faz os crafts"), true),
+                     ("Lifestream", T("travels between worlds and to the bell", "viaja entre mundos e até o sino"), true),
+                     ("vnavmesh", T("walks to NPC vendors", "anda até os vendedores NPC"), false),
+                 })
+        {
+            var ok = Crafting.Automation.Game.PluginLoaded(name);
+            Widgets.Pill(ok ? T("loaded", "carregado") : T("missing", "ausente"), ok ? Theme.Success : required ? Theme.Danger : Theme.TextMute);
+            ImGui.SameLine(0, 8 * S); ImGui.TextUnformatted(name); ImGui.SameLine(); Widgets.Muted(Widgets.Ellipsize(need, Avail));
+        }
+    }
+
+    static void DrawCommands()
+    {
+        Heading(T("Commands", "Comandos"));
+        foreach (var (cmd, what) in new[]
+                 {
+                     ("/cassist", T("opens or closes the window", "abre ou fecha a janela")),
+                     ("/cassist all", T("opens Do it all", "abre Fazer tudo")),
+                     ("/cassist gil", T("opens Gil Making", "abre Gil Making")),
+                     ("/cassist buy pause", T("pauses or resumes the purchase", "pausa ou continua a compra")),
+                     ("/cassist craft stop", T("stops crafting", "para o craft")),
+                 })
+        {
+            ImGui.TextUnformatted(cmd);
+            if (Avail >= 170 * S + ImGui.CalcTextSize(what).X) { ImGui.SameLine(170 * S); Widgets.Muted(what); }
+            else { ImGui.Indent(12 * S); Widgets.Muted(what); ImGui.Unindent(12 * S); }
+        }
     }
 
     void DrawGeneral()
@@ -60,6 +110,9 @@ internal sealed class SettingsPage
                        "Este plugin já faz o que eles fazem. Desligue-os para os comandos antigos abrirem aqui e para duas cópias nunca agirem ao mesmo tempo."), Theme.TextMute);
             });
         Section("##look", DrawAppearance);
+        Section("##colors", DrawColors);
+        Section("##plugins", DrawPlugins);
+        Section("##cmds", DrawCommands);
     }
 
     /// <summary>Uma opção: nome à esquerda e escolhas à direita (embaixo, se não couber).</summary>
@@ -97,20 +150,10 @@ internal sealed class SettingsPage
 
     void DrawAppearance()
     {
-        Heading(T("Appearance", "Aparência"));
+        Heading(T("Language and size", "Idioma e tamanho"));
         Gap(4);
         Row("Language / Idioma", () => Choice("lang", new[] { ("en", "English"), ("pt-BR", "Português (BR)") }
             .Select(o => (o.Item2, cfg.Language == o.Item1, (Action)(() => { cfg.Language = o.Item1; dirty = true; Loc.Pt = o.Item1 == "pt-BR"; })))));
-        Row(T("Accent color", "Cor de destaque"), () =>
-        {
-            Swatches("acc", Theme.AccentPresets, cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
-            CustomColor("accCustom", cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
-        });
-        Row(T("Background", "Fundo"), () =>
-        {
-            Swatches("bg", Theme.BackgroundPresets, cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
-            CustomColor("bgCustom", cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
-        });
         Row(T("Window opacity", "Opacidade da janela"), () =>
         {
             var op = cfg.WindowOpacity * 100f;
@@ -132,6 +175,22 @@ internal sealed class SettingsPage
                 pendingScale = null;
             }
             Tip(T("Drag and release: the size changes when you release.", "Arraste e solte: o tamanho muda quando você solta."));
+        });
+    }
+
+    void DrawColors()
+    {
+        Heading(T("Colors", "Cores"));
+        Gap(4);
+        Row(T("Accent color", "Cor de destaque"), () =>
+        {
+            Swatches("acc", Theme.AccentPresets, cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
+            CustomColor("accCustom", cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
+        });
+        Row(T("Background", "Fundo"), () =>
+        {
+            Swatches("bg", Theme.BackgroundPresets, cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
+            CustomColor("bgCustom", cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
         });
         Gap(4);
         if (Widgets.Button("lookReset", null, T("Restore defaults", "Restaurar padrão")))

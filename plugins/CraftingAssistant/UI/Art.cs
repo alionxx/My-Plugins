@@ -29,6 +29,8 @@ internal static class Art
     /// <summary>Pintura da aba, sumindo no fundo da janela embaixo e à esquerda (onde fica o texto).</summary>
     public static void Backdrop(Tab tab, Vector2 pos, float width, float height)
     {
+        height = MathF.Floor(height / 2) * 2;
+        pos = new Vector2(pos.X, MathF.Round(pos.Y));
         var (file, focus) = PaintingOf(tab);
         var dl = ImGui.GetWindowDrawList();
         var wrap = Plugin.TextureProvider.GetFromGame($"ui/loadingimage/-nowloading_base{file}.tex").GetWrapOrEmpty();
@@ -39,12 +41,12 @@ internal static class Art
         var v = Math.Clamp(focus - h / 2, edge, 1 - edge - h);
         var u = (1 - w) / 2;
         // em faixas, cada vez mais transparentes: some no fundo mesmo com a janela translúcida
-        const int bands = 50;
-        for (var i = 0; i < bands; i++)
+        // cada faixa tem 2 px inteiros e a imagem segue o mesmo corte: não aparecem linhas entre elas
+        for (float y = 0, step = 2; y < height; y += step)
         {
-            float a = (float)i / bands, b = (float)(i + 1) / bands;
+            float a = y / height, b = MathF.Min(1, (y + step) / height);
             var fade = a < 0.3f ? 0.92f : 0.92f * MathF.Pow(1 - (a - 0.3f) / 0.7f, 1.4f);
-            dl.AddImage(wrap.Handle, pos + new Vector2(0, MathF.Round(height * a)), pos + new Vector2(width, MathF.Round(height * b)), new Vector2(u, v + h * a), new Vector2(u + w, v + h * b), Vector4.One.Alpha(fade).U32());
+            dl.AddImage(wrap.Handle, pos + new Vector2(0, y), pos + new Vector2(width, height * b), new Vector2(u, v + h * a), new Vector2(u + w, v + h * b), Vector4.One.Alpha(fade).U32());
         }
         uint side = Theme.Bg.Alpha(0.80f).U32(), clear = Theme.Bg.Alpha(0).U32();
         dl.AddRectFilledMultiColor(pos, pos + new Vector2(width * 0.75f, height), side, clear, clear, clear);
