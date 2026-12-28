@@ -22,7 +22,7 @@ public unsafe partial class AutoBuyer
 
     void StartDeposit(uint trigger, int have)
     {
-        dVendor = dRoute = false; dTrigger = trigger; dTriggerHave = have;
+        dVendor = dRoute = false; dTrigger = trigger; dMoved = 0; dStart = DateTime.UtcNow; dTriggerHave = have;
         dIds = Progress.Keys.Where(CrystalTracker.IsCrystal).ToHashSet();
         CloseMb();
         ri = 0; dQueue = null; dTries = 0; ds = DSub.Start; State = Step.Deposit;
@@ -140,6 +140,7 @@ public unsafe partial class AutoBuyer
             case DSub.Start:
             {
                 CurrentLabel = Loc.T("Indo ao sino de retainer (pousada do mundo de origem)");
+                DepositStarted();
                 var bell = Game.Nearest(o => o.Name.TextValue == "Summoning Bell");
                 if (bell != null && Game.Dist(bell.Position) < 4.5f && Plugin.OnHomeWorld) { ds = DSub.Interact; break; }
                 cmd("/li binn");
@@ -182,6 +183,7 @@ public unsafe partial class AutoBuyer
                 if (list == null) { ds = DSub.Interact; break; }
                 var rm = RetainerManager.Instance();
                 int count = rm == null ? 0 : (int)rm->GetRetainerCount();
+                DepositListOpen();
                 dQueue ??= DepositQueue(rm, count);
                 if (NothingLeftToDeposit || ri >= dQueue.Count) { ds = DSub.Finish; break; }
                 int slot = dQueue[ri];
@@ -340,6 +342,7 @@ public unsafe partial class AutoBuyer
             {
                 var list = Game.ReadyAddon("RetainerList");
                 if (list != null) { list->Close(true); wait = now.AddSeconds(1); break; }
+                DepositFinished(now);
                 if (dRoute) { RouteDepositDone(now); break; }
                 if (dVendor) { VendorDepositDone(now); break; }
                 int have = crystals.LiveInventory(dTrigger);
@@ -347,7 +350,7 @@ public unsafe partial class AutoBuyer
                 { DepositFail(Loc.F("os retainers não têm espaço para {0}", CrystalTracker.NameOf(dTrigger))); return; }
                 Deposits++; crystalDeposits++;
                 Plugin.Chat.Print(Loc.T("[TCBuy] Depósito concluído. Voltando à rota."));
-                CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
+                CurrentLabel = ""; closeTries = 0; knownWorld = ""; MoveStarted(true);
                 State = route.Count > 0 && w < route.Count ? Step.Travel : Step.Idle;
                 if (State == Step.Idle) AfterRoute();
                 wait = Ms(1, WorldDelay); break;

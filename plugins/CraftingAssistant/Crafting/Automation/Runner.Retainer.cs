@@ -23,7 +23,7 @@ public sealed unsafe partial class Runner
     {
         FinalSession = final;
         Phase = Phase.Bell;
-        depositIds.Clear(); keep.Clear(); need.Clear();
+        depositIds.Clear(); keep.Clear(); need.Clear(); bellReady = true;
         if (PullMode)
         {
             // só retirar: a meta é ter no inventário a quantidade pedida de cada item
@@ -136,6 +136,7 @@ public sealed unsafe partial class Runner
             {
                 var list = Game.ReadyAddon("RetainerList");
                 if (list == null) { rs = RSub.Interact; break; }
+                BellListOpen();
                 if (PauseRequested) { rs = RSub.Finish; break; }          // pausa: fecha a lista e para
                 var rm = RetainerManager.Instance();
                 int count = rm == null ? 0 : (int)rm->GetRetainerCount();
@@ -145,6 +146,7 @@ public sealed unsafe partial class Runner
                 if (!WorthVisiting(rid)) { ri++; break; }
                 CurrentLabel = $"Retainer {ri + 1}/{count}" + (r != null ? $": {r->NameString}" : "");
                 fullHere.Clear(); skipHere.Clear();
+                VisitStarted();
                 Game.Fire(list, true, 2, ri);
                 rT0 = now; rs = RSub.WaitMenu; wait = now.AddSeconds(0.4); break;
             }
@@ -183,7 +185,7 @@ public sealed unsafe partial class Runner
             case RSub.WaitDeposit:
                 if (StockTracker.InInventory(movingId) < invBefore)
                 {
-                    DepositsMade++;
+                    DepositsMade++; Moved(true);
                     Note(T("Stored: ", "Guardado: ") + $"{invBefore - StockTracker.InInventory(movingId):N0}x {data.Name(movingId)}.");
                     rs = RSub.Deposit; wait = Fast(0.15); break;
                 }
@@ -231,7 +233,7 @@ public sealed unsafe partial class Runner
                 var have = StockTracker.InInventory(movingId);
                 if (have >= invBefore + expected || (have > invBefore && now - rT0 > TimeSpan.FromSeconds(2)))
                 {
-                    Withdrawals++; ctxTries = 0;
+                    Withdrawals++; ctxTries = 0; Moved(false);
                     Note(T("Withdrawn: ", "Retirado: ") + $"{have - invBefore:N0}x {data.Name(movingId)}.");
                     rs = RSub.Withdraw; wait = Fast(0.15); break;
                 }
@@ -253,7 +255,7 @@ public sealed unsafe partial class Runner
 
             case RSub.Quit:
             {
-                if (Game.ReadyAddon("RetainerList") != null) { ri++; rs = RSub.Pick; wait = Ms(0.3); break; }
+                if (Game.ReadyAddon("RetainerList") != null) { VisitFinished(); ri++; rs = RSub.Pick; wait = Ms(0.3); break; }
                 var talk = Game.ReadyAddon("Talk");
                 if (talk != null) { Game.ClickTalk(talk); wait = now.AddSeconds(0.2); break; }
                 var menu = Game.ReadyAddon("SelectString");
@@ -334,7 +336,7 @@ public sealed unsafe partial class Runner
 
             movingId = id; invBefore = StockTracker.InInventory(id);
             im->MoveItemSlot(srcType, (ushort)src, dstType, (ushort)dst, true);
-            rT0 = now; rs = RSub.WaitDeposit; wait = now.AddSeconds(0.1);
+            moveT0 = rT0 = now; rs = RSub.WaitDeposit; wait = now.AddSeconds(0.1);
             return;
         }
         rs = RSub.Withdraw; wait = Fast(0.15);
@@ -423,7 +425,7 @@ public sealed unsafe partial class Runner
             if (movingId != id) ctxTries = 0;
             AgentInventoryContext.Instance()->OpenForItemSlot(type, slot, 0, agent->GetAddonId());
             movingId = id; wStackQty = qty; invBefore = StockTracker.InInventory(id); expected = Math.Min(left, qty);
-            rT0 = now; rs = RSub.WaitContext; wait = now.AddSeconds(0.1);
+            moveT0 = rT0 = now; rs = RSub.WaitContext; wait = now.AddSeconds(0.1);
             return;
         }
         rs = RSub.CloseInv; wait = Fast(0.15);

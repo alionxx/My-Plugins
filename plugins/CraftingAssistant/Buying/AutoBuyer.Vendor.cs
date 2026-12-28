@@ -1,3 +1,4 @@
+using CraftingAssistant.Timing;
 using System.Globalization;
 using Lumina.Excel.Sheets;
 namespace CraftingAssistant.Buying;
@@ -54,7 +55,7 @@ public unsafe partial class AutoBuyer
         var shop = Game.ReadyAddon("Shop");
         if (shop != null) Game.Fire(shop, true, -1);
         CurrentLabel = "";
-        if (route.Count > 0) { State = Step.Travel; knownWorld = ""; closeTries = 0; moveT0 = DateTime.UtcNow; wait = Ms(1.5); }
+        if (route.Count > 0) { State = Step.Travel; knownWorld = ""; closeTries = 0; MoveStarted(false); wait = Ms(1.5); }
         else AfterRoute();
     }
 
@@ -187,7 +188,7 @@ public unsafe partial class AutoBuyer
                 if (vStartT != default)
                 {   // mede teleporte + caminhada + abertura da loja
                     var took = (now - vStartT).TotalSeconds; vStartT = default;
-                    if (took > 3) Upd(ref avgVMove, ref nVMove, took);
+                    if (took > 3) Times.Add(Act.ShopGo, took, 1, 0, 0, 0, v.Place);
                 }
                 CurrentLabel = Loc.F("{0}: comprando de {1} ({2}/{3})", vb.Item.Name, v.NpcName, pr.Bought, pr.Need);
                 int row = ShopRow(shop, v.ShopId, vb.Item.Id);
@@ -216,7 +217,7 @@ public unsafe partial class AutoBuyer
                 if (got >= vClickQty || (got > 0 && now - vT0 > TimeSpan.FromSeconds(3)))
                 {
                     pr.Bought += got; pr.Spent += got * v.Price; ClicksDone++; vTries = 0;
-                    if (vLastBuy != default) Upd(ref avgVBuy, ref nVBuy, (now - vLastBuy).TotalSeconds);
+                    if (vLastBuy != default) Times.Add(Act.ShopBuy, (now - vLastBuy).TotalSeconds, 1, AvgDelay(BuyDelay));
                     vLastBuy = now;
                     if (pr.Bought >= pr.Need)
                     {

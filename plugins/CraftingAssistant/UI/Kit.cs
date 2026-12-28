@@ -18,6 +18,23 @@ internal static class Kit
         : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds:00} s"
         : $"{Math.Max(0, t.Seconds)} s";
 
+    /// <summary>Tempo previsto: sem segundos, porque a previsão não tem essa precisão.</summary>
+    public static string About(TimeSpan t) => t.TotalMinutes < 59.5 ? $"{Math.Max(1, Math.Round(t.TotalMinutes))} min" : Dur(TimeSpan.FromMinutes(Math.Round(t.TotalMinutes)));
+    public static string About(double seconds) => About(TimeSpan.FromSeconds(seconds));
+
+    /// <summary>"por volta de sáb 16:13"; hoje mostra só a hora.</summary>
+    public static string EndsAt(TimeSpan left)
+    {
+        var at = DateTime.Now + left;
+        var day = at.Date == DateTime.Today ? "" : at.Date == DateTime.Today.AddDays(1) ? T("tomorrow ", "amanhã ") : at.ToString("ddd ", new System.Globalization.CultureInfo(Loc.Pt ? "pt-BR" : "en-US")).Replace(".", "");
+        return T($"around {day}{at:HH:mm}", $"por volta de {day}{at:HH:mm}");
+    }
+
+    /// <summary>De onde vem a previsão, para a dica.</summary>
+    public static string TimeSource => Plugin.Times.Count == 0
+        ? T("First estimate, from typical times. It adjusts as the plugin times each action in your game.", "Primeira estimativa, com tempos típicos. Ela se ajusta conforme o plugin cronometra cada ação no seu jogo.")
+        : T($"Based on typical times and {Plugin.Times.Count:N0} actions timed in your game.", $"Com base em tempos típicos e em {Plugin.Times.Count:N0} ações cronometradas no seu jogo.");
+
     // ===================== página =====================
     static float PagePad(float width) => (width < 560 * S ? 14 : 28) * S;
 

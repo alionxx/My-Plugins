@@ -59,39 +59,9 @@ public sealed unsafe partial class Runner : IDisposable
     /// <summary>Crafts prontos, contando os do pedido em andamento no Artisan.</summary>
     public int CraftsFinished => CraftsDone.Values.Sum() + liveMade;
     int liveMade;            // feitos no pedido atual, ainda não somados em CraftsDone
-    TimeSpan craftTime;      // tempo só craftando (sem retainers nem pausas)
-    DateTime? lastTick;
-    int bellSessions;        // idas ao sino concluídas
 
     public int DoneOf(int batch, int step) =>
         CraftsDone.GetValueOrDefault((batch, step)) + (Phase == Phase.Craft && batch == BatchIndex && step == StepIndex ? liveMade : 0);
-
-    /// <summary>Já há crafts suficientes para medir o ritmo.</summary>
-    public bool HasEstimate => Plan != null && BatchIndex < Plan.Batches.Count && craftTime > TimeSpan.Zero && CraftsFinished >= 3;
-
-    double SecondsPerCraft => craftTime.TotalSeconds / Math.Max(1, CraftsFinished);
-
-    /// <summary>Crafts que faltam no ritmo medido + uma ida ao sino por etapa restante e a final.</summary>
-    public TimeSpan Remaining()
-    {
-        if (!HasEstimate) return TimeSpan.Zero;
-        long left = 0;
-        for (int b = BatchIndex; b < Plan!.Batches.Count; b++) left += CraftsLeft(b);
-        var perBell = Math.Max(0, (Elapsed - craftTime).TotalSeconds) / Math.Max(1, bellSessions);
-        var bells = FinalSession ? 0 : Plan.Batches.Count - BatchIndex;
-        return TimeSpan.FromSeconds(SecondsPerCraft * left + perBell * bells);
-    }
-
-    /// <summary>Estimativa do que falta craftar na etapa atual.</summary>
-    public TimeSpan BatchRemaining() => HasEstimate ? TimeSpan.FromSeconds(SecondsPerCraft * CraftsLeft(BatchIndex)) : TimeSpan.Zero;
-
-    long CraftsLeft(int batch)
-    {
-        long left = 0;
-        var crafts = Plan!.Batches[batch].Crafts;
-        for (int i = 0; i < crafts.Count; i++) left += Math.Max(0, crafts[i].Crafts - DoneOf(batch, i));
-        return left;
-    }
 
     bool guided;
     DateTime wait;
@@ -119,7 +89,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (Running) return;
         Plan = plan;
         CraftsDone.Clear(); Steps.Clear(); DoneBatches.Clear();
-        liveMade = 0; craftTime = TimeSpan.Zero; bellSessions = 0; lastTick = null;
+        liveMade = 0;
         Withdrawals = 0; DepositsMade = 0; elapsedBefore = TimeSpan.Zero;
         Phase = Phase.Idle; CurrentLabel = "";
     }
@@ -130,7 +100,7 @@ public sealed unsafe partial class Runner : IDisposable
         if (Plan == null || Plan.Batches.Count == 0 || Running || Plugin.BuyerBusy()) return;
         BatchIndex = Math.Clamp(fromBatch, 0, Plan.Batches.Count - 1);
         for (int i = 0; i < BatchIndex; i++) DoneBatches.Add(i);
-        StepIndex = 0; FinalSession = false; qsWarned = false; this.guided = guided;
+        StepIndex = 0; FinalSession = false; qsWarned = false; this.guided = guided; StartedRun++; lastJob = -1;
         Paused = false; PauseRequested = false; pausedAt = null;
         StartedAt = DateTime.UtcNow;
         Note(T($"Starting at step {BatchIndex + 1} of {Plan.Batches.Count}.", $"Começando na etapa {BatchIndex + 1} de {Plan.Batches.Count}."), LogKind.Good);
@@ -220,10 +190,8 @@ public sealed unsafe partial class Runner : IDisposable
 
     void OnUpdate(IFramework _)
     {
-        if (!Running || Paused) { lastTick = null; return; }
+        if (!Running || Paused) return;
         var now = DateTime.UtcNow;
-        if (Phase == Phase.Craft && lastTick is { } last) craftTime += now - last;
-        lastTick = now;
         if (now < wait) return;
         try
         {
@@ -249,7 +217,7 @@ public sealed unsafe partial class Runner : IDisposable
     void LeaveCraftThenBell(bool final)
     {
         FinalSession = final;
-        Phase = Phase.LeaveCraft; leaveT0 = DateTime.UtcNow; leaveTries = 0;
+        Phase = Phase.LeaveCraft; leaveT0 = DateTime.UtcNow; leaveTries = 0; BellStarted();
         CurrentLabel = T("Closing the crafting log", "Fechando o caderno de receitas");
         wait = Ms(0.8);
     }
@@ -272,7 +240,6 @@ public sealed unsafe partial class Runner : IDisposable
 
     void BeginCraft()
     {
-        bellSessions++;
         Phase = Phase.Craft; StepIndex = 0; cs = CSub.Start; stepTries = 0;
         Note(T($"Step {BatchIndex + 1}: materials ready, crafting {CurrentBatch.Crafts.Count} recipe(s).", $"Etapa {BatchIndex + 1}: materiais prontos, craftando {CurrentBatch.Crafts.Count} receita(s)."));
         wait = Ms(1);
@@ -312,7 +279,7 @@ public sealed unsafe partial class Runner : IDisposable
                 stepAsked = ask;
                 if (!ArtisanIpc.Craft(step.RecipeId, ask)) { PauseNow(T($"Artisan refused the recipe for {name}.", $"O Artisan recusou a receita de {name}.")); return; }
                 Note($"Artisan{(quick ? " (quick synth)" : "")}: {ask}x {name}" + (ask < left ? T($" (of {left}).", $" (de {left}).") : "."));
-                cT0 = now; cs = CSub.WaitStart; wait = now.AddSeconds(1.5); return;
+                OrderStarted(step); cT0 = now; cs = CSub.WaitStart; wait = now.AddSeconds(1.5); return;
             }
 
             case CSub.WaitStart:
@@ -324,7 +291,7 @@ public sealed unsafe partial class Runner : IDisposable
             case CSub.WaitDone:
             {
                 var made = Math.Max(0, StockTracker.InInventory(step.ItemId) - stepBefore) / Math.Max(1, step.Yield);
-                liveMade = (int)Math.Min(made, stepAsked);
+                liveMade = (int)Math.Min(made, stepAsked); SawCrafts(liveMade);
                 CurrentLabel = T($"Crafting {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})", $"Craftando {name}: {Math.Min(made, stepAsked)}/{stepAsked} ({StepIndex + 1}/{batch.Crafts.Count})");
                 if (ArtisanIpc.IsBusy()) { idleSince = DateTime.MinValue; wait = now.AddSeconds(1); return; }
                 // livre por 2 s seguidos = terminou
@@ -337,6 +304,7 @@ public sealed unsafe partial class Runner : IDisposable
             {
                 var made = Math.Max(0, StockTracker.InInventory(step.ItemId) - stepBefore) / Math.Max(1, step.Yield);
                 made = Math.Min(made, stepAsked);
+                OrderFinished(step, (int)made, now);
                 liveMade = 0;
                 CraftsDone[key] = CraftsDone.GetValueOrDefault(key) + made;
                 var left = step.Crafts - CraftsDone[key];

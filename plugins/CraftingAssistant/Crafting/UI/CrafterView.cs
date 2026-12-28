@@ -50,13 +50,8 @@ public class CrafterView
         if (dirty && DateTime.UtcNow - lastChange > TimeSpan.FromSeconds(1)) { try { cfg.Save(); } catch { } dirty = false; }
     }
 
-    // "por volta de sáb 16:13 (daqui a ~32 h 09 min)"; hoje mostra só a hora
-    static string When(TimeSpan left)
-    {
-        var at = DateTime.Now + left;
-        var day = at.Date == DateTime.Today ? "" : at.Date == DateTime.Today.AddDays(1) ? T("tomorrow ", "amanhã ") : at.ToString("ddd ", new System.Globalization.CultureInfo(Loc.Pt ? "pt-BR" : "en-US"));
-        return T($"around {day}{at:HH:mm} (in ~{Dur(left)})", $"por volta de {day}{at:HH:mm} (daqui a ~{Dur(left)})");
-    }
+    // "por volta de sáb 16:13 (daqui a ~32 h 09 min)"
+    static string When(TimeSpan left) => EndsAt(left) + T($" (in ~{About(left)})", $" (daqui a ~{About(left)})");
 
     static string Fmt(long n) => n >= 10_000 ? $"{n / 1000.0:0.#}k" : n.ToString("N0");
 
@@ -115,7 +110,33 @@ public class CrafterView
         Widgets.FontText(Plugin.Fonts.Huge, Fmt(p.Batches.Sum(b => (long)b.TotalCrafts)), Theme.Text);
         Widgets.Dim("crafts");
         Gap(4);
+        if (runner.HasEstimate)
+        {
+            var left = runner.Remaining();
+            Widgets.FontText(Plugin.Fonts.Title, T($"~{About(left)} left", $"restam ~{About(left)}"), Theme.Text);
+            Tip(TimeSource);
+            Wrap(T("Everything ends ", "Tudo termina ") + EndsAt(left), Theme.TextDim);
+        }
+        else if (!runner.Running && PlanTime(p) is { Total: > 0 } time)
+        {
+            Widgets.FontText(Plugin.Fonts.Title, "~" + About(time.Total), Theme.Text);
+            Tip($"Craft: {About(time.Crafts)}\nRetainers: {About(time.Bells)}\n{TimeSource}");
+            Wrap(T("Ends ", "Termina ") + EndsAt(TimeSpan.FromSeconds(time.Total)), Theme.TextDim);
+        }
+        Gap(4);
         Facts((47, p.Batches.Count.ToString(), T("steps", "etapas")), (32, p.Missing.Count.ToString(), T("materials missing", "materiais em falta")));
+    }
+
+    // o tempo do plano da tela; refeito a cada poucos segundos, porque o que há nas bolsas muda
+    (BatchPlan Of, int From, DateTime At, CraftTime Time)? planTime;
+    CraftTime? PlanTime(BatchPlan? p)
+    {
+        if (p == null || p.Error != null || p.Batches.Count == 0) return null;
+        var from = Math.Clamp(startFrom, 0, p.Batches.Count - 1);
+        if (planTime is { } t && ReferenceEquals(t.Of, p) && t.From == from && DateTime.UtcNow - t.At < TimeSpan.FromSeconds(5)) return t.Time;
+        var time = runner.Forecast(p, from);
+        planTime = (p, from, DateTime.UtcNow, time);
+        return time;
     }
 
     void DrawOptions()
@@ -409,10 +430,12 @@ public class CrafterView
             dl.AddCircleFilled(c, r, (isCur ? Theme.Accent : done ? Theme.Success : Theme.Surface3).U32());
             if (done) Widgets.DrawIconCentered(dl, c, FontAwesomeIcon.Check, Theme.Hex(0x0B1A12));
             else using (Plugin.Fonts.Section.Push()) { var n = (b.Index + 1).ToString(); dl.AddText(c - ImGui.CalcTextSize(n) / 2, (isCur ? Theme.AccentText : Theme.Text).U32(), n); }
+            var length = done || runner.Running && b.Index < runner.BatchIndex ? "" : isCur ? T($", ~{About(runner.BatchRemaining())} left", $", restam ~{About(runner.BatchRemaining())}")
+                : PlanTime(p) is { } pt && pt.Bell[b.Index] + pt.Craft[b.Index] is > 0 and var secs ? $", ~{About(secs)}" : "";
             var state = isCur ? runner.Phase == Phase.Craft ? T("crafting", "craftando") : T("at the retainers", "nos retainers") : done ? T("done", "concluída") : "";
             float h;
             using (Plugin.Fonts.Section.Push()) { h = ImGui.GetTextLineHeight(); dl.AddText(pos + new Vector2(r * 2 + 12 * S, 0), Theme.Text.U32(), T("Step ", "Etapa ") + (b.Index + 1)); }
-            dl.AddText(pos + new Vector2(r * 2 + 12 * S, h), (isCur ? Theme.Accent : Theme.TextDim).U32(), Widgets.Ellipsize($"{b.TotalCrafts:N0} crafts" + (state != "" ? $", {state}" : ""), w * 0.5f));
+            dl.AddText(pos + new Vector2(r * 2 + 12 * S, h), (isCur ? Theme.Accent : Theme.TextDim).U32(), Widgets.Ellipsize($"{b.TotalCrafts:N0} crafts{length}" + (state != "" ? $", {state}" : ""), w * 0.5f));
 
             // o quanto a etapa enche o inventário e o maior cristal
             var mw = MathF.Min(150 * S, w * 0.3f);
@@ -507,13 +530,12 @@ public class CrafterView
             Widgets.FontText(Plugin.Fonts.Title, head, col);
             if (runner.CurrentLabel != "") Wrap(runner.CurrentLabel, Theme.TextDim);
             else Widgets.Muted(p == null ? T("Calculate the steps to start.", "Calcule as etapas para começar.") : runner.Phase == Phase.Finished ? T("Everything crafted and stored.", "Tudo craftado e guardado.") : T("Ready to start.", "Pronto para começar."));
-            if (running && !runner.PullMode && !runner.HasEstimate)
-                Widgets.Muted(T("The estimate appears after the first crafts.", "A estimativa aparece depois dos primeiros crafts."));
-            if (running && runner.HasEstimate && !runner.PullMode)
+            if (runner.HasEstimate)
             {
                 if (p != null && p.Batches.Count > 1)
                     Widgets.Muted(T("This step ends ", "Esta etapa termina ") + When(runner.BatchRemaining()));
                 Widgets.Muted(T("Everything ends ", "Tudo termina ") + When(runner.Remaining()));
+                Tip(TimeSource);
             }
             if (!ArtisanIpc.Available) Wrap(T("Artisan is not loaded: install/enable it to craft.", "O Artisan não está carregado: instale/ative para craftar."), Theme.Danger);
             if (!running && p?.Missing.Count > 0) Wrap(T($"Warning: {p.Missing.Count} material(s) missing in the read stock (see Steps).", $"Atenção: faltam {p.Missing.Count} material(is) no estoque lido (veja Etapas)."), Theme.Warning);
@@ -545,7 +567,7 @@ public class CrafterView
         if (running || runner.CraftsFinished > 0)
             Panel("##facts", () => Facts(
                 (47, batches == 0 ? "-" : $"{runner.DoneBatches.Count}/{batches}", T("steps", "etapas")),
-                (112, Dur(runner.Elapsed), running && runner.HasEstimate ? T($"~{Dur(runner.Remaining())} left", $"restam ~{Dur(runner.Remaining())}") : T("time", "tempo")),
+                (112, Dur(runner.Elapsed), running && runner.HasEstimate ? T($"~{About(runner.Remaining())} left", $"restam ~{About(runner.Remaining())}") : T("time", "tempo")),
                 (43, $"{runner.Withdrawals}", T($"withdrawn, {runner.DepositsMade} stored", $"retiradas, {runner.DepositsMade} guardados"))));
         if (p != null && running && runner.BatchIndex >= 0 && runner.BatchIndex < p.Batches.Count) DrawBatch(p.Batches[runner.BatchIndex], p);
         if (runner.Log.Count == 0) return;

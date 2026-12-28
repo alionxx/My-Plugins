@@ -82,6 +82,27 @@ public static class ArtisanIpc
         }
     }
 
+    static readonly Dictionary<string, (DateTime At, double? Value)> seconds = new();
+
+    /// <summary>Tempo que o próprio Artisan mediu neste jogo (ex.: QuickSynthItemSeconds). Null = versão sem esse dado ou valor fora do razoável.</summary>
+    public static double? Seconds(string name, double min, double max)
+    {
+        if (seconds.TryGetValue(name, out var c) && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(1)) return c.Value;
+        double? value = null;
+        try
+        {
+            const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            if (ArtisanConfig() is { } cfg)
+            {
+                var raw = cfg.GetType().GetField(name, any)?.GetValue(cfg) ?? cfg.GetType().GetProperty(name, any)?.GetValue(cfg);
+                if (raw is double or float && Convert.ToDouble(raw) is var v && v >= min && v <= max) value = v;
+            }
+        }
+        catch (Exception e) { Plugin.Log.Warning(e, "Crafting Assistant: não consegui ler os tempos do Artisan"); }
+        seconds[name] = (DateTime.UtcNow, value);
+        return value;
+    }
+
     /// <summary>Liga/desliga o quick synth do Artisan. Retorna false se não deu.</summary>
     public static bool SetQuickSynthMode(bool on)
     {

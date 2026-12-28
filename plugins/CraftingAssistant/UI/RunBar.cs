@@ -32,8 +32,8 @@ internal sealed class RunBar
         bool pausing = !paused && (Buying ? buyer.PauseRequested : runner.PauseRequested);
         bool dry = Buying ? buyer.DryRun : runner.DryRun;
         var (fraction, left) = Buying
-            ? ((float)buyer.ClicksDone / Math.Max(1, buyer.ClicksTotal), (TimeSpan?)buyer.Remaining())
-            : (runner.TotalCrafts == 0 ? 0 : (float)runner.CraftsFinished / runner.TotalCrafts, runner.HasEstimate && !runner.PullMode ? runner.Remaining() : null);
+            ? ((float)buyer.ClicksDone / Math.Max(1, buyer.ClicksTotal), (TimeSpan?)(flow.Running ? flow.Remaining() : buyer.Remaining()))
+            : (runner.TotalCrafts == 0 ? 0 : (float)runner.CraftsFinished / runner.TotalCrafts, !runner.HasEstimate ? null : flow.Running ? flow.Remaining() : runner.Remaining());
 
         var color = paused || pausing ? Theme.Warning : Theme.Accent;
         dl.AddRectFilled(pos, pos + new Vector2(w, h), Theme.Raised.U32(), 8 * S, ImDrawFlags.RoundCornersBottomRight);
@@ -61,7 +61,7 @@ internal sealed class RunBar
             : runner.PullMode ? T("Pulling from the retainers", "Puxando dos retainers")
             : runner.Running ? T("Crafting", "Craftando") : T("Preparing", "Preparando");
         if (dry) title += T(" (simulation)", " (simulação)");
-        var time = left is { } l ? T($"~{Kit.Dur(l)} left", $"restam ~{Kit.Dur(l)}") : "";
+        var time = left is { } l ? T($"~{Kit.About(l)} left", $"restam ~{Kit.About(l)}") : "";
         var line = ImGui.GetTextLineHeight();
         var detail = Buying ? buyer.CurrentLabel : runner.Running ? runner.CurrentLabel : flow.Message;
         if (string.IsNullOrEmpty(detail)) detail = T("Getting ready...", "Preparando...");

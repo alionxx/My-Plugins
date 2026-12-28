@@ -80,6 +80,12 @@ public sealed class GameData
     public string JobOf(uint id) => Job(id) is var j and >= 0 ? JobAbbr[j] : HasWorkshop(id) ? "Workshop" : "";
     public static uint JobIcon(int job) => (uint)(62008 + job);
 
+    /// <summary>A receita aceita quick synth?</summary>
+    public bool CanQuick(uint id) => recipeByItem.TryGetValue(id, out var r) && r.CanQuickSynth;
+
+    /// <summary>Palpite inicial para um craft normal, em segundos: receitas de nível alto pedem mais passos. As medições corrigem.</summary>
+    public double CraftSeconds(uint id) => 7 + 2.3 * (5 + RecipeLevel(id) * 0.2);
+
     public int RecipeLevel(uint id) =>
         recipeByItem.TryGetValue(id, out var r) && r.RecipeLevelTable.ValueNullable is { } lvl ? lvl.ClassJobLevel : 0;
 
