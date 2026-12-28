@@ -41,7 +41,6 @@ public static class LegacyImport
             cfg.BackgroundColor = background;
             cfg.WindowOpacity = json.Value<float?>("WindowOpacity") ?? cfg.WindowOpacity;
             cfg.UiScale = json.Value<float?>("UiScale") ?? cfg.UiScale;
-            cfg.SidebarMode = json.Value<string>("SidebarMode") ?? cfg.SidebarMode;
             break;
         }
         return cfg;

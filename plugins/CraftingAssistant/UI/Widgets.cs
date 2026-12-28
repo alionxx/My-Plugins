@@ -55,12 +55,6 @@ internal static class Widgets
 
     public static void Dim(string text) => ImGui.TextColored(Theme.TextDim, text);
 
-    /// <summary>Rótulo pequeno em caixa alta, para separar seções.</summary>
-    public static void Overline(string text)
-    {
-        ImGui.TextColored(Theme.TextMute, text.ToUpperInvariant());
-    }
-
     public static void FontText(Dalamud.Interface.ManagedFontAtlas.IFontHandle font, string text, Vector4 color)
     {
         using (font.Push())
@@ -75,104 +69,76 @@ internal static class Widgets
 
     // ---------- Botões ----------
 
+    /// <summary>Botão. Com rótulo ele é só texto; o ícone aparece quando não há rótulo.</summary>
     public static bool Button(string id, FontAwesomeIcon? icon, string? label, ButtonKind kind = ButtonKind.Secondary,
                               float width = 0, string? tooltip = null, bool disabled = false, FontAwesomeIcon? trailing = null)
     {
         var (bg, hover, active, fg) = kind switch
         {
-            ButtonKind.Primary => (Theme.Accent, Theme.Accent.Mix(Vector4.One, 0.12f), Theme.AccentDeep, Theme.AccentText),
-            ButtonKind.Danger => (Theme.Danger.Alpha(0.14f), Theme.Danger.Alpha(0.26f), Theme.Danger.Alpha(0.36f), Theme.Danger),
-            ButtonKind.Ghost => (Vector4.Zero, Theme.Surface2, Theme.Surface3, Theme.TextDim),
-            _ => (Theme.Surface2, Theme.Surface3, Theme.Surface3.Mix(Vector4.One, 0.05f), Theme.Text),
+            ButtonKind.Primary => (Theme.Accent, Theme.Accent.Mix(Vector4.One, 0.14f), Theme.AccentDeep, Theme.AccentText),
+            ButtonKind.Danger => (Theme.Danger.Alpha(0.16f), Theme.Danger.Alpha(0.28f), Theme.Danger.Alpha(0.38f), Theme.Danger.Mix(Vector4.One, 0.25f)),
+            ButtonKind.Ghost => (Vector4.Zero, Theme.Surface3, Theme.Surface3.Mix(Vector4.One, 0.06f), Theme.TextDim),
+            _ => (Theme.Surface2, Theme.Surface3, Theme.Surface3.Mix(Vector4.One, 0.06f), Theme.Text),
         };
         if (disabled)
         {
-            bg = bg.Alpha(bg.W * 0.4f);
-            hover = bg;
-            active = bg;
-            fg = fg.Alpha(0.35f);
+            bg = kind == ButtonKind.Ghost ? bg : Theme.Surface2;
+            hover = active = bg;
+            fg = Theme.TextMute;
         }
 
-        var iconSize = icon is { } ic ? IconSize(ic) : Vector2.Zero;
-        var labelSize = string.IsNullOrEmpty(label) ? Vector2.Zero : ImGui.CalcTextSize(label);
-        var gap = icon != null && !string.IsNullOrEmpty(label) ? 7 * S : 0;
-        var pad = ImGui.GetStyle().FramePadding;
+        var hasLabel = !string.IsNullOrEmpty(label);
         var h = ImGui.GetFrameHeight();
-        var trailSize = trailing is { } tr ? IconSize(tr) : Vector2.Zero;
-        var content = iconSize.X + gap + labelSize.X + (trailing != null ? 7 * S + trailSize.X : 0);
-        var w = width > 0 ? width : MathF.Max(h, content + pad.X * 2.2f);
+        var w = width > 0 ? width : ButtonWidth(icon, label, trailing);
 
         ImGui.PushStyleColor(ImGuiCol.Button, bg);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hover);
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, active);
         var clicked = ImGui.Button($"##{id}", new Vector2(w, h));
         ImGui.PopStyleColor(3);
+        var hovered = ImGui.IsItemHovered();
+        if (hovered && kind == ButtonKind.Ghost && !disabled) fg = Theme.Text;
 
         var min = ImGui.GetItemRectMin();
         var dl = ImGui.GetWindowDrawList();
-        var x = min.X + (w - content) / 2;
-        if (icon is { } i)
+        if (hasLabel)
         {
-            DrawIcon(dl, new Vector2(x, min.Y + (h - iconSize.Y) / 2), i, fg);
-            x += iconSize.X + gap;
+            var size = ImGui.CalcTextSize(label);
+            var trail = trailing is { } tr ? 7 * S + IconSize(tr).X : 0;
+            var x = min.X + (w - size.X - trail) / 2;
+            dl.AddText(new Vector2(x, min.Y + (h - size.Y) / 2), fg.U32(), label);
+            if (trailing is { } t) DrawIconCentered(dl, new Vector2(x + size.X + 7 * S + IconSize(t).X / 2, min.Y + h / 2), t, fg);
         }
-        if (!string.IsNullOrEmpty(label))
-            dl.AddText(new Vector2(x, min.Y + (h - labelSize.Y) / 2), fg.U32(), label);
-        if (trailing is { } t)
-            DrawIcon(dl, new Vector2(x + labelSize.X + 7 * S, min.Y + (h - trailSize.Y) / 2), t, fg);
+        else if (icon is { } i) DrawIconCentered(dl, min + new Vector2(w, h) / 2, i, fg);
 
-        if (tooltip != null && ImGui.IsItemHovered())
-            Tooltip(tooltip);
-
+        if (tooltip != null && hovered) Tooltip(tooltip);
         return clicked && !disabled;
     }
 
     public static float ButtonWidth(FontAwesomeIcon? icon, string? label, FontAwesomeIcon? trailing = null)
     {
-        var iconSize = icon is { } ic ? IconSize(ic) : Vector2.Zero;
-        var labelSize = string.IsNullOrEmpty(label) ? Vector2.Zero : ImGui.CalcTextSize(label);
-        var gap = icon != null && !string.IsNullOrEmpty(label) ? 7 * S : 0;
+        if (string.IsNullOrEmpty(label)) return ImGui.GetFrameHeight();
         var trail = trailing is { } t ? 7 * S + IconSize(t).X : 0;
-        return MathF.Max(ImGui.GetFrameHeight(), iconSize.X + gap + labelSize.X + trail + ImGui.GetStyle().FramePadding.X * 2.2f);
+        return ImGui.CalcTextSize(label).X + trail + 28 * S;
     }
 
     // ---------- Pills, barras, toggle ----------
 
-    public static Vector2 PillSize(string text, FontAwesomeIcon? icon = null)
-    {
-        var t = ImGui.CalcTextSize(text);
-        var iw = icon is { } i ? IconSize(i).X * 0.9f + 5 * S : 0;
-        return new Vector2(t.X + iw + 16 * S, t.Y + 4 * S);
-    }
+    public static Vector2 PillSize(string text) => ImGui.CalcTextSize(text) + new Vector2(12, 2) * S;
 
-    /// <summary>Etiqueta arredondada, com fundo translúcido da própria cor.</summary>
-    public static void Pill(string text, Vector4 color, FontAwesomeIcon? icon = null)
+    /// <summary>Etiqueta pequena, com fundo translúcido da própria cor.</summary>
+    public static void Pill(string text, Vector4 color)
     {
-        var pos = ImGui.GetCursorScreenPos();
-        DrawPill(ImGui.GetWindowDrawList(), pos, text, color, icon);
-        ImGui.Dummy(PillSize(text, icon));
+        DrawPill(ImGui.GetWindowDrawList(), ImGui.GetCursorScreenPos(), text, color);
+        ImGui.Dummy(PillSize(text));
     }
 
     /// <summary>Encurta o texto de uma etiqueta para ela caber na largura.</summary>
-    public static string PillFit(string text, float maxWidth, FontAwesomeIcon? icon = null) =>
-        Ellipsize(text, maxWidth - PillSize(string.Empty, icon).X);
-
-    public static Vector2 DrawPill(ImDrawListPtr dl, Vector2 pos, string text, Vector4 color, FontAwesomeIcon? icon = null)
+    public static Vector2 DrawPill(ImDrawListPtr dl, Vector2 pos, string text, Vector4 color)
     {
-        var size = PillSize(text, icon);
-        dl.AddRectFilled(pos, pos + size, color.Alpha(0.15f).U32(), size.Y / 2);
-        var x = pos.X + 8 * S;
-        if (icon is { } i)
-        {
-            var isz = IconSize(i);
-            using (Fonts.Icons.Push())
-            {
-                var font = ImGui.GetFont();
-                dl.AddText(font, ImGui.GetFontSize() * 0.85f, new Vector2(x, pos.Y + (size.Y - isz.Y * 0.85f) / 2), color.U32(), Glyph(i), 0);
-            }
-            x += isz.X * 0.9f + 5 * S;
-        }
-        dl.AddText(new Vector2(x, pos.Y + 2 * S), color.U32(), text);
+        var size = PillSize(text);
+        dl.AddRectFilled(pos, pos + size, color.Alpha(0.14f).U32(), 3 * S);
+        dl.AddText(pos + new Vector2(6, 1) * S, color.U32(), text);
         return size;
     }
 
@@ -185,11 +151,9 @@ internal static class Widgets
             return;
         var w = MathF.Max(size.Y, size.X * fraction);
         dl.AddRectFilled(pos, pos + new Vector2(w, size.Y), color.U32(), r);
-        // brilho sutil na metade de cima
-        dl.AddRectFilled(pos, pos + new Vector2(w, size.Y * 0.5f), Vector4.One.Alpha(0.10f).U32(), r);
     }
 
-    public static void Progress(float fraction, Vector4 color, float width = -1, float height = 6)
+    public static void Progress(float fraction, Vector4 color, float width = -1, float height = 4)
     {
         var w = width < 0 ? ImGui.GetContentRegionAvail().X : width;
         var pos = ImGui.GetCursorScreenPos();
@@ -200,8 +164,8 @@ internal static class Widgets
     /// <summary>Interruptor estilo iOS. Retorna true quando o valor muda.</summary>
     public static bool Toggle(string id, string label, ref bool value, string? description = null)
     {
-        var h = 18 * S;
-        var w = 32 * S;
+        var h = 16 * S;
+        var w = 28 * S;
         // rótulo encurtado (com "...") se não couber; o texto inteiro aparece na dica
         var full = label;
         label = Ellipsize(label, ImGui.GetContentRegionAvail().X - w - 10 * S);
@@ -223,7 +187,7 @@ internal static class Widgets
         dl.AddRectFilled(trackMin, trackMin + new Vector2(w, h), trackCol.U32(), h / 2);
         var knobX = value ? trackMin.X + w - h / 2 : trackMin.X + h / 2;
         dl.AddCircleFilled(new Vector2(knobX, trackMin.Y + h / 2), h / 2 - 3 * S, (value ? Theme.AccentText : Theme.TextDim).U32());
-        dl.AddText(pos + new Vector2(w + 10 * S, (rowH - labelSize.Y) / 2), (value ? Theme.Text : Theme.TextDim).U32(), label);
+        dl.AddText(pos + new Vector2(w + 10 * S, (rowH - labelSize.Y) / 2), (hovered || value ? Theme.Text : Theme.TextDim).U32(), label);
 
         if (description != null && hovered)
             Tooltip(description);
@@ -233,13 +197,13 @@ internal static class Widgets
 
     // ---------- Imagens ----------
 
-    public static void DrawGameIcon(ImDrawListPtr dl, uint iconId, Vector2 pos, float size, float rounding = 6)
+    public static void DrawGameIcon(ImDrawListPtr dl, uint iconId, Vector2 pos, float size, float rounding = 6, float alpha = 1)
     {
-        dl.AddRectFilled(pos, pos + new Vector2(size), Theme.Surface3.U32(), rounding * S);
+        if (alpha >= 1) dl.AddRectFilled(pos, pos + new Vector2(size), Theme.Surface3.U32(), rounding * S);
         if (iconId == 0)
             return;
         var wrap = Plugin.TextureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrEmpty();
-        dl.AddImageRounded(wrap.Handle, pos, pos + new Vector2(size), Vector2.Zero, Vector2.One, 0xFFFFFFFF, rounding * S);
+        dl.AddImageRounded(wrap.Handle, pos, pos + new Vector2(size), Vector2.Zero, Vector2.One, Vector4.One.Alpha(alpha).U32(), rounding * S);
     }
 
     public static void GameIcon(uint iconId, float size, float rounding = 6)
@@ -251,14 +215,11 @@ internal static class Widgets
 
     // ---------- Containers ----------
 
-    /// <summary>Fundo de cartão desenhado atrás de uma área; retorna o retângulo.</summary>
-    public static void DrawCard(ImDrawListPtr dl, Vector2 min, Vector2 max, Vector4? accent = null, bool hovered = false)
+    /// <summary>Fundo de uma linha clicável (só aparece com o mouse em cima) e o fio que a separa da próxima.</summary>
+    public static void DrawRow(ImDrawListPtr dl, Vector2 min, Vector2 max, bool hovered)
     {
-        var r = 10 * S;
-        dl.AddRectFilled(min, max, (hovered ? Theme.Surface2 : Theme.Surface).U32(), r);
-        dl.AddRect(min, max, Theme.BorderSoft.U32(), r);
-        if (accent is { } a)
-            dl.AddRectFilled(min + new Vector2(0, r), new Vector2(min.X + 3 * S, max.Y - r), a.U32(), 2 * S);
+        if (hovered) dl.AddRectFilled(min, max, Vector4.One.Alpha(0.035f).U32(), 4 * S);
+        dl.AddLine(new Vector2(min.X, max.Y), max, Theme.Line.U32());
     }
 
     public static void Tooltip(string text)
@@ -295,7 +256,7 @@ internal static class Widgets
         var lines = WrapLines(text, maxW);
         var lineH = ImGui.GetTextLineHeight() + 3 * S;
 
-        var circle = 68 * S + 12 * S;
+        var circle = 44 * S;
         var block = circle + titleLines.Count * titleH + 6 * S + lines.Count * lineH
                     + (button != null ? 12 * S + ImGui.GetFrameHeight() : 0);
         var showIcon = block <= avail.Y;
@@ -306,10 +267,12 @@ internal static class Widgets
         var y = start.Y + MathF.Max(0, (avail.Y - block) / 2);
         if (showIcon)
         {
-            var center = new Vector2(cx, y + 34 * S);
-            dl.AddCircleFilled(center, 34 * S, Theme.Accent.Alpha(0.10f).U32());
-            dl.AddCircleFilled(center, 24 * S, Theme.Accent.Alpha(0.16f).U32());
-            DrawIconCentered(dl, center, icon, Theme.Accent);
+            using (Fonts.Icons.Push())
+            {
+                var glyph = Glyph(icon);
+                var gs = ImGui.CalcTextSize(glyph) * 1.6f;
+                dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * 1.6f, new Vector2(cx - gs.X / 2, y), Theme.TextMute.U32(), glyph, 0);
+            }
             y += circle;
         }
 
@@ -342,7 +305,7 @@ internal static class Widgets
     }
 
     /// <summary>Quebra o texto em linhas que cabem na largura, usando a fonte atual.</summary>
-    private static List<string> WrapLines(string text, float maxWidth)
+    public static List<string> WrapLines(string text, float maxWidth)
     {
         var lines = new List<string>();
         var line = string.Empty;
@@ -361,92 +324,47 @@ internal static class Widgets
         return lines;
     }
 
-    /// <summary>Barra de abas segmentada. Retorna true se a seleção mudou.</summary>
-    public static bool Segmented(string id, IReadOnlyList<(FontAwesomeIcon Icon, string Label, string? Badge, Vector4 BadgeColor)> items, ref int selected)
+    /// <summary>Escolha entre telas ou filtros: só texto, com fundo na opção atual. Sem espaço, vira ícones com dica.</summary>
+    public static bool Segmented(string id, IReadOnlyList<(FontAwesomeIcon Icon, string Label, string? Badge, Vector4 BadgeColor)> items, ref int selected, float width = 0)
     {
         var changed = false;
         var dl = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();
-        var h = 34 * S;
+        var h = 28 * S;
+        var gap = 2 * S;
+        var widths = items.Select(i => ImGui.CalcTextSize(i.Label).X + 24 * S + (i.Badge != null ? ImGui.CalcTextSize(i.Badge).X + 7 * S : 0)).ToArray();
+        var iconOnly = widths.Sum() + gap * (items.Count - 1) > (width > 0 ? width : ImGui.GetContentRegionAvail().X);
+        if (iconOnly) Array.Fill(widths, 40 * S);
+        if (width > 0) dl.AddRectFilled(start - new Vector2(3 * S), start + new Vector2(widths.Sum() + gap * (items.Count - 1), h) + new Vector2(3 * S), Theme.Bg.Alpha(0.62f).U32(), 6 * S);
+
         var x = start.X;
-        var widths = new float[items.Count];
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            var (icon, label, badge, _) = items[i];
-            var w = IconSize(icon).X + 8 * S + ImGui.CalcTextSize(label).X + 28 * S;
-            if (badge != null)
-                w += PillSize(badge).X + 6 * S;
-            widths[i] = w;
-        }
-
-        // janela estreita: só ícones (o nome aparece na dica e o contador vira um ponto)
-        var iconOnly = widths.Sum() + 8 * S > ImGui.GetContentRegionAvail().X;
-        if (iconOnly)
-            for (var i = 0; i < items.Count; i++)
-                widths[i] = IconSize(items[i].Icon).X + 30 * S;
-
-        var totalW = widths.Sum() + 8 * S;
-        dl.AddRectFilled(start, start + new Vector2(totalW, h), Theme.Surface.U32(), 9 * S);
-        dl.AddRect(start, start + new Vector2(totalW, h), Theme.BorderSoft.U32(), 9 * S);
-
-        x += 4 * S;
         for (var i = 0; i < items.Count; i++)
         {
             var (icon, label, badge, badgeColor) = items[i];
-            var w = widths[i];
-            var min = new Vector2(x, start.Y + 4 * S);
-            var max = new Vector2(x + w, start.Y + h - 4 * S);
-
+            var min = new Vector2(x, start.Y);
+            var max = min + new Vector2(widths[i], h);
             ImGui.SetCursorScreenPos(min);
-            if (ImGui.InvisibleButton($"##{id}{i}", max - min) && selected != i)
-            {
-                selected = i;
-                changed = true;
-            }
+            if (ImGui.InvisibleButton($"##{id}{i}", max - min) && selected != i) { selected = i; changed = true; }
             var hovered = ImGui.IsItemHovered();
             var active = selected == i;
-
-            if (active)
-            {
-                dl.AddRectFilled(min, max, Theme.Surface3.U32(), 7 * S);
-                dl.AddRectFilled(new Vector2(min.X + 12 * S, max.Y - 2 * S), new Vector2(max.X - 12 * S, max.Y), Theme.Accent.U32(), 1 * S);
-            }
-            else if (hovered)
-            {
-                dl.AddRectFilled(min, max, Theme.Surface2.U32(), 7 * S);
-            }
-
-            var fg = active ? Theme.Text : (hovered ? Theme.Text : Theme.TextDim);
-            var iconCol = active ? Theme.Accent : fg;
-            var ty = min.Y + (max.Y - min.Y - ImGui.GetTextLineHeight()) / 2;
-            var cx = min.X + 14 * S;
-            var isz = IconSize(icon);
+            if (active || hovered) dl.AddRectFilled(min, max, (active ? Theme.Accent : Theme.Surface3).U32(), 4 * S);
+            var fg = active ? Theme.AccentText : hovered ? Theme.Text : Theme.TextDim;
             if (iconOnly)
             {
-                DrawIcon(dl, new Vector2(min.X + (w - isz.X) / 2, min.Y + (max.Y - min.Y - isz.Y) / 2), icon, iconCol);
-                if (badge != null)
-                    dl.AddCircleFilled(new Vector2(max.X - 6 * S, min.Y + 6 * S), 3.5f * S, badgeColor.U32());
-                if (hovered)
-                    Tooltip(badge != null ? $"{label} ({badge})" : label);
-                x += w;
-                continue;
+                DrawIconCentered(dl, (min + max) / 2, icon, fg);
+                if (badge != null) dl.AddCircleFilled(new Vector2(max.X - 7 * S, min.Y + 7 * S), 3 * S, badgeColor.U32());
+                if (hovered) Tooltip(badge != null ? $"{label} ({badge})" : label);
             }
-            DrawIcon(dl, new Vector2(cx, min.Y + (max.Y - min.Y - isz.Y) / 2), icon, iconCol);
-            cx += isz.X + 8 * S;
-            dl.AddText(new Vector2(cx, ty), fg.U32(), label);
-            cx += ImGui.CalcTextSize(label).X + 6 * S;
-            if (badge != null)
+            else
             {
-                var ps = PillSize(badge);
-                DrawPill(dl, new Vector2(cx, min.Y + (max.Y - min.Y - ps.Y) / 2), badge, badgeColor);
+                var ty = min.Y + (h - ImGui.GetTextLineHeight()) / 2;
+                dl.AddText(new Vector2(min.X + 12 * S, ty), fg.U32(), label);
+                if (badge != null) dl.AddText(new Vector2(min.X + 19 * S + ImGui.CalcTextSize(label).X, ty), (active ? Theme.AccentText : badgeColor).U32(), badge);
             }
-
-            x += w;
+            x += widths[i] + gap;
         }
-
         ImGui.SetCursorScreenPos(start);
-        ImGui.Dummy(new Vector2(totalW, h));
+        ImGui.Dummy(new Vector2(x - gap - start.X, h));
         return changed;
     }
 
@@ -454,8 +372,8 @@ internal static class Widgets
     public static bool SearchBox(string id, ref string text, string hint, float width)
     {
         var s = S;
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(32 * s, 7 * s));
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, Theme.Surface);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(32 * s, ImGui.GetStyle().FramePadding.Y));
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, Theme.Surface2);
         ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Theme.Surface2);
         ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Theme.Surface2);
         ImGui.SetNextItemWidth(width);
@@ -467,7 +385,7 @@ internal static class Widgets
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         var dl = ImGui.GetWindowDrawList();
-        dl.AddRect(min, max, (active ? Theme.Accent.Alpha(0.7f) : Theme.BorderSoft).U32(), ImGui.GetStyle().FrameRounding);
+        dl.AddRect(min, max, (active ? Theme.Accent.Alpha(0.7f) : Theme.Line).U32(), ImGui.GetStyle().FrameRounding);
         DrawIconCentered(dl, new Vector2(min.X + 16 * s, (min.Y + max.Y) / 2), FontAwesomeIcon.Search, active ? Theme.Accent : Theme.TextMute);
 
         if (text.Length > 0)
@@ -486,38 +404,35 @@ internal static class Widgets
         return changed;
     }
 
-    /// <summary>Seletor numérico com botões - e + arredondados.</summary>
+    /// <summary>Seletor de quantidade numa peça só: menos, número e mais. Shift muda de 10 em 10.</summary>
     public static bool Stepper(string id, ref int value, int min = 1, int max = 9999, float width = 0)
     {
-        var s = S;
         var h = ImGui.GetFrameHeight();
-        var w = width > 0 ? width : 112 * s;
+        var w = width > 0 ? width : 112 * S;
         var changed = false;
+        var step = ImGui.GetIO().KeyShift ? 10 : 1;
+        var pos = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
 
         ImGui.PushID(id);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(2 * s, 0));
-        if (Button("dec", FontAwesomeIcon.Minus, null, ButtonKind.Secondary, h))
-        {
-            value = Math.Max(min, value - (ImGui.GetIO().KeyShift ? 10 : 1));
-            changed = true;
-        }
+        ImGui.BeginGroup();
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), Theme.Surface2.U32(), 4 * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        if (Button("dec", FontAwesomeIcon.Minus, null, ButtonKind.Ghost, h)) { value = Math.Max(min, value - step); changed = true; }
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(w - h * 2 - 4 * s);
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, Theme.Surface);
+        var inner = w - h * 2;
+        var pad = MathF.Max(2 * S, (inner - ImGui.CalcTextSize(value.ToString()).X) / 2);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(pad, ImGui.GetStyle().FramePadding.Y));
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, Vector4.Zero);
+        ImGui.SetNextItemWidth(inner);
         var v = value;
-        if (ImGui.InputInt("##v", ref v, 0, 0))
-        {
-            value = Math.Clamp(v, min, max);
-            changed = true;
-        }
+        if (ImGui.InputInt("##v", ref v, 0, 0)) { value = Math.Clamp(v, min, max); changed = true; }
         ImGui.PopStyleColor();
-        ImGui.SameLine();
-        if (Button("inc", FontAwesomeIcon.Plus, null, ButtonKind.Secondary, h))
-        {
-            value = Math.Min(max, value + (ImGui.GetIO().KeyShift ? 10 : 1));
-            changed = true;
-        }
         ImGui.PopStyleVar();
+        ImGui.SameLine();
+        if (Button("inc", FontAwesomeIcon.Plus, null, ButtonKind.Ghost, h)) { value = Math.Min(max, value + step); changed = true; }
+        ImGui.PopStyleVar();
+        ImGui.EndGroup();
         ImGui.PopID();
         return changed;
     }
