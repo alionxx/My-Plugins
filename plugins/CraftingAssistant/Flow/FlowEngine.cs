@@ -66,6 +66,39 @@ public sealed class FlowEngine : IDisposable
     public long TotalGil => Route == null ? 0 : Route.Total;
     bool HasRoute => Route != null && (Route.Stops.Count > 0 || Route.Vendor.Count > 0);
 
+    // ---------- tempo ----------
+    readonly Timing.Countdown countdown = new(); int startedRun;
+    (object? Of, DateTime At, BuyTime? Buy, CraftTime? Craft) forecast;
+
+    /// <summary>Tempo previsto da compra e do craft calculados (null = sem essa parte). Refeito a cada poucos segundos: o que há nas bolsas muda.</summary>
+    public (BuyTime? Buy, CraftTime? Craft) Forecast()
+    {
+        if (Plan is not { Error: null } p) return default;
+        if (forecast.Of == (object)p && DateTime.UtcNow - forecast.At < TimeSpan.FromSeconds(5)) return (forecast.Buy, forecast.Craft);
+        var buy = HasRoute && ToBuy.Count > 0 ? buyer.Forecast(Route!) : null;
+        var craft = p.Batches.Count == 0 ? null : CraftAfterBuying(p, false);
+        forecast = (p, DateTime.UtcNow, buy, craft);
+        return (buy, craft);
+    }
+
+    // o craft começa com o que já está nas bolsas mais o que ainda vai ser comprado, saindo do último servidor da rota
+    CraftTime CraftAfterBuying(BatchPlan p, bool dry)
+    {
+        var bags = Runner.Carried(p);
+        var last = "";
+        if (ToBuy.Count > 0 && Route is { } r)
+        {
+            var running = Phase == FlowPhase.Buying;
+            foreach (var n in ToBuy) bags[n.Id] = bags.GetValueOrDefault(n.Id) + (running && buyer.Progress.TryGetValue(n.Id, out var done) ? Math.Max(0, done.Need - done.Bought) : n.Qty);
+            last = (running ? buyer.CurrentRoute.LastOrDefault() : r.Stops.LastOrDefault())?.World ?? "";
+        }
+        return runner.Forecast(p, bags, last == "" ? Runner.BellTrip() : AutoBuyer.HomeTrip(last), true, 0, dry);
+    }
+
+    /// <summary>O que falta da compra e do craft juntos.</summary>
+    public TimeSpan Remaining() => !Running ? TimeSpan.Zero : countdown.Get((startedRun, Phase), Paused, () => Phase == FlowPhase.Crafting ? runner.SecondsLeft()
+        : buyer.SecondsLeft() + (Plan is { Batches.Count: > 0 } p ? CraftAfterBuying(p, Dry).Total : 0));
+
     // ---------- cálculo ----------
     public void Calculate(List<CraftEntry> entries, string signature)
     {
@@ -165,6 +198,7 @@ public sealed class FlowEngine : IDisposable
     public void Start()
     {
         if (Blocker() != null) return;
+        startedRun++;
         if (ToBuy.Count == 0) { Set(Stage.Buy, StageState.Done); StartCrafting(); return; }
         buyer.DryRun = Dry;
         buyerView.Adopt(Route!, ToBuy);

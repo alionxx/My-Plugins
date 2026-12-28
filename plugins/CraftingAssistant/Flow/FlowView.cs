@@ -114,6 +114,11 @@ public sealed class FlowView
             var part = buying ? need == 0 ? 0 : (float)got / need : runner.TotalCrafts == 0 ? 0 : (float)runner.CraftsFinished / runner.TotalCrafts;
             Title(buying ? T("Buying", "Comprando") : T("Crafting", "Craftando"));
             BigGauge(part, flow.Paused ? Theme.Warning : Theme.Accent, $"{part * 100:0}%", buying ? $"{Gil(got)}/{Gil(need)}" : $"{Gil(runner.CraftsFinished)}/{Gil(runner.TotalCrafts)}");
+            Gap(2);
+            var left = flow.Remaining();
+            Widgets.FontText(Plugin.Fonts.Title, T($"~{About(left)} left", $"restam ~{About(left)}"), Theme.Text);
+            Tip(TimeSource);
+            Wrap(T("Everything ends ", "Tudo termina ") + EndsAt(left), Theme.TextDim);
             return;
         }
         if (flow.Plan is not { } p || flow.Phase == FlowPhase.Calculating || Stale)
@@ -127,12 +132,49 @@ public sealed class FlowView
         Widgets.FontText(Plugin.Fonts.Huge, Gil(flow.TotalGil), Theme.Text);
         Widgets.Dim(T("gil, with the 5% tax", "gil, já com a taxa de 5%"));
         Gap(4);
-        Facts(122, (32, flow.ToBuy.Count.ToString(), T("to buy", "para comprar")), (47, p.Batches.Count.ToString(), T("steps", "etapas")),
+        DrawTime();
+        Facts(122, (32, flow.ToBuy.Count.ToString(), T("to buy", "a comprar")), (47, p.Batches.Count.ToString(), T("steps", "etapas")),
             (95, Gil(p.Batches.Sum(b => b.TotalCrafts)), "crafts"), (65, (flow.Route?.Stops.Count ?? 0).ToString(), T("worlds", "servidores")));
+    }
+
+    // quanto vai levar, somando tudo
+    void DrawTime()
+    {
+        var (buy, craft) = flow.Forecast();
+        var total = (buy?.Total ?? 0) + (craft?.Total ?? 0);
+        if (total <= 0) return;
+        Widgets.FontText(Plugin.Fonts.Title, "~" + About(total), Theme.Text);
+        Tip(TimeSource);
+        Wrap(T("Ends ", "Termina ") + EndsAt(TimeSpan.FromSeconds(total)), Theme.TextDim);
+        Gap(4);
+    }
+
+    // para onde o tempo vai
+    void DrawTimeParts()
+    {
+        if (!CanStart) return;
+        var (buy, craft) = flow.Forecast();
+        if (buy == null && craft == null) return;
+        Title(T("Where the time goes", "Para onde vai o tempo"), TimeSource);
+        void Part(string name, double seconds)
+        {
+            if (seconds <= 0) return;
+            var time = About(seconds);
+            Widgets.Muted(name);
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Avail - ImGui.CalcTextSize(time).X));
+            Widgets.Dim(time);
+        }
+        Part(T("Traveling", "Viagens"), buy?.Travel ?? 0);
+        Part(T("Buying", "Compras"), buy?.Buy ?? 0);
+        Part("Retainers", (buy?.Retainers ?? 0) + (craft?.Bells ?? 0));
+        Part("Craft", craft?.Crafts ?? 0);
+        Gap(6);
     }
 
     void DrawOptions()
     {
+        DrawTimeParts();
         using (ImRaii.Disabled(Busy))
         {
             Title(T("What I already have", "O que já tenho"));
@@ -210,9 +252,9 @@ public sealed class FlowView
             T("Finds the cheapest route through the worlds.", "Acha a rota mais barata entre os servidores.")),
         Stage.Steps => (47, T("Steps", "Etapas"), flow.Plan is { } p ? T($"{p.Batches.Count} step(s)", $"{p.Batches.Count} etapa(s)") : "",
             T("Splits the crafts into steps that fit your inventory.", "Divide os crafts em etapas que cabem no seu inventário.")),
-        Stage.Buy => (2, T("Buy", "Comprar"), BuyProgress() is var (got, need) && need > 0 && flow[Stage.Buy] != StageState.Waiting ? $"{100.0 * got / need:0}%" : "",
+        Stage.Buy => (2, T("Buy", "Comprar"), BuyProgress() is var (got, need) && need > 0 && flow[Stage.Buy] != StageState.Waiting ? $"{100.0 * got / need:0}%" : flow.Phase == FlowPhase.Ready && flow.Forecast().Buy is { } bt ? "~" + About(bt.Total) : "",
             T("Travels and buys everything by itself.", "Viaja e compra tudo sozinho.")),
-        _ => (95, T("Craft", "Craftar"), flow.Plan is { } p ? $"{p.Batches.Sum(b => b.TotalCrafts):N0} crafts" : "",
+        _ => (95, T("Craft", "Craftar"), flow.Phase == FlowPhase.Ready && flow.Forecast().Craft is { } ct ? "~" + About(ct.Total) : flow.Plan is { } p ? $"{p.Batches.Sum(b => b.TotalCrafts):N0} crafts" : "",
             T("Takes the materials from the retainers and crafts with Artisan.", "Tira os materiais dos retainers e crafta com o Artisan.")),
     };
 
@@ -415,9 +457,10 @@ public sealed class FlowView
         if (flow.Plan is not { } p) return;
         if (p.Error != null) { Notice(p.Error, Theme.Danger); return; }
         if (p.Batches.Count == 0) { Widgets.Muted(T("Nothing to craft.", "Nada para craftar.")); return; }
+        var time = flow.Forecast().Craft;
         foreach (var b in p.Batches)
         {
-            Title(T($"Step {b.Index + 1}", $"Etapa {b.Index + 1}") + $", {b.TotalCrafts:N0} crafts", T("In crafting order. The highlighted ones are your products. Each step fits your inventory; retainers are used between them.", "Na ordem de craft. Os destacados são os seus produtos. Cada etapa cabe no seu inventário; entre elas o plugin usa os retainers."));
+            Title(T($"Step {b.Index + 1}", $"Etapa {b.Index + 1}") + $", {b.TotalCrafts:N0} crafts" + (time == null ? "" : $", ~{About(time.Bell[b.Index] + time.Craft[b.Index])}"), T("In crafting order. The highlighted ones are your products. Each step fits your inventory; retainers are used between them.", "Na ordem de craft. Os destacados são os seus produtos. Cada etapa cabe no seu inventário; entre elas o plugin usa os retainers."));
             Art.Mosaic($"st{b.Index}", b.Crafts.Select(c => TileOf(c.ItemId, c.Crafts, T($"{c.Crafts:N0} craft(s)", $"{c.Crafts:N0} craft(s)") + (c.Job >= 0 ? $", {Crafting.Data.GameData.JobAbbr[c.Job]}" : ""), b.Outputs.ContainsKey(c.ItemId) ? Theme.Accent : null)).ToList(), 52);
             Gap(8);
         }
@@ -429,7 +472,7 @@ public sealed class FlowView
         var (got, need) = BuyProgress();
         if (need > 0) Widgets.Progress((float)got / need, Theme.Accent, -1, 10);
         Wrap(T($"{got:N0} of {need:N0} units, {buyer.Progress.Values.Sum(p => p.Spent):N0} gil spent", $"{got:N0} de {need:N0} unidades, {buyer.Progress.Values.Sum(p => p.Spent):N0} gil gastos")
-             + (flow.Phase == FlowPhase.Buying && buyer.State != Buying.Step.Idle ? T($", ~{Dur(buyer.Remaining())} left", $", restam ~{Dur(buyer.Remaining())}") : ""), Theme.TextDim);
+             + (flow.Phase == FlowPhase.Buying && buyer.State != Buying.Step.Idle ? T($", ~{About(buyer.Remaining())} left to buy", $", restam ~{About(buyer.Remaining())} de compra") : ""), Theme.TextDim);
         Art.Mosaic("buying", buyer.Progress.OrderBy(kv => kv.Value.Bought >= kv.Value.Need).Select(kv => new Tile(data.Icon(kv.Key), kv.Value.Name, Gil(kv.Value.Need), $"{kv.Value.Bought:N0}/{kv.Value.Need:N0}" + (kv.Value.Skipped ? "\n" + T("Skipped", "Pulado") : ""), kv.Value.Skipped ? Theme.Danger : null,
             kv.Value.Need == 0 ? 1 : (float)kv.Value.Bought / kv.Value.Need, kv.Value.Bought >= kv.Value.Need, Badge: kv.Value.Skipped ? FontAwesomeIcon.Forward : FontAwesomeIcon.None)).ToList(), 52);
         Gap(2);
@@ -441,7 +484,7 @@ public sealed class FlowView
         if (flow.Plan == null || flow.Plan.Batches.Count == 0) { Widgets.Muted(T("Nothing to craft.", "Nada para craftar.")); return; }
         if (runner.TotalCrafts > 0) Widgets.Progress((float)runner.CraftsFinished / runner.TotalCrafts, Theme.Accent, -1, 10);
         Wrap(T($"Step {Math.Min(runner.BatchIndex + 1, flow.Plan.Batches.Count)} of {flow.Plan.Batches.Count}, {runner.CraftsFinished:N0} of {runner.TotalCrafts:N0} crafts", $"Etapa {Math.Min(runner.BatchIndex + 1, flow.Plan.Batches.Count)} de {flow.Plan.Batches.Count}, {runner.CraftsFinished:N0} de {runner.TotalCrafts:N0} crafts")
-             + (runner.Running && runner.HasEstimate ? T($", ~{Dur(runner.Remaining())} left", $", restam ~{Dur(runner.Remaining())}") : ""), Theme.TextDim);
+             + (runner.Running && runner.HasEstimate ? T($", ~{About(runner.Remaining())} left", $", restam ~{About(runner.Remaining())}") : ""), Theme.TextDim);
         if (Widgets.Button("seeCraft", null, T("See details", "Ver detalhes"))) OpenTab(Tab.Craft);
     }
 }

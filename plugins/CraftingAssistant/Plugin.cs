@@ -36,6 +36,8 @@ public sealed class Plugin : IDalamudPlugin
 
     internal static Configuration Cfg { get; private set; } = null!;
     internal static Fonts Fonts { get; private set; } = null!;
+    /// <summary>Quanto leva cada ação: base de todas as previsões.</summary>
+    internal static Timing.TimeBook Times { get; private set; } = null!;
 
     static AutoBuyer? buyer;
     static Runner? runner;
@@ -56,6 +58,8 @@ public sealed class Plugin : IDalamudPlugin
         Loc.Pt = Cfg.Language == "pt-BR";
         Theme.Configure(Cfg.AccentColor, Cfg.BackgroundColor, Cfg.WindowOpacity, Cfg.UiScale);
         Fonts = new Fonts(Cfg.UiScale);
+
+        Times = new Timing.TimeBook(PluginInterface.GetPluginConfigDirectory());
 
         planner = new PlannerModule(Cfg.Planner);
 
@@ -220,6 +224,7 @@ public sealed class Plugin : IDalamudPlugin
         flow.Dispose();
         runner?.Dispose(); runner = null;
         buyer?.Dispose(); buyer = null;
+        Times.Dispose();
         stock.Dispose();
         crystals.Dispose();
         planner.Dispose();

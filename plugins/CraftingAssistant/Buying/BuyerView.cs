@@ -275,6 +275,18 @@ public class BuyerView
     }
 
     // ===================== Rota =====================
+    (PlanResult Of, DateTime At, BuyTime Time)? routeTime;
+    BuyTime RouteTime(PlanResult p)
+    {
+        if (routeTime is { } r && ReferenceEquals(r.Of, p) && DateTime.UtcNow - r.At < TimeSpan.FromSeconds(5)) return r.Time;
+        var time = buyer.Forecast(p);
+        routeTime = (p, DateTime.UtcNow, time);
+        return time;
+    }
+
+    static string TimeParts(BuyTime t) => T("Traveling", "Viagens") + $": {About(t.Travel)}\n" + T("Buying", "Compras") + $": {About(t.Buy)}"
+        + (t.Retainers > 0 ? $"\nRetainers: {About(t.Retainers)}" : "") + "\n" + TimeSource;
+
     void DrawRoute()
     {
         if (plan == null) return;
@@ -295,7 +307,9 @@ public class BuyerView
         var facts = new List<string> { "gil", T($"{items} item(s)", $"{items} item(ns)"), T($"{stops.Count} world(s)", $"{stops.Count} servidor(es)") };
         if (plan.Vendor.Count > 0) facts.Add(T($"{plan.Vendor.Count} at NPCs", $"{plan.Vendor.Count} em NPC") + (saved > 0 ? $" ({Loc.F("economia {0}", FmtGil(saved))})" : ""));
         if (trips > 0) facts.Add(Loc.F("{0} depósito(s)", trips));
+        if (!running) facts.Insert(1, "~" + About(RouteTime(plan).Total));
         Wrap(string.Join("   ", facts), Theme.TextDim);
+        if (!running) Tip(TimeParts(RouteTime(plan)));
         ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY(), pos + Widgets.FontTextSize(Plugin.Fonts.Huge, "0").Y));
         Gap(2);
 
@@ -526,9 +540,9 @@ public class BuyerView
                 Gap(4);
                 if (progs.Count > 0)
                     Facts((63, FmtGil(spent), plan != null ? Loc.F("de ~{0}", FmtGil(plan.Cost + plan.VendorCost)) : Loc.T("Gil gasto")),
-                        (112, Dur(buyer.Elapsed), running ? Loc.F("restam ~{0}", Dur(buyer.Remaining())) : Loc.T("Tempo")),
+                        (112, Dur(buyer.Elapsed), running ? Loc.F("restam ~{0}", About(buyer.Remaining())) : Loc.T("Tempo")),
                         (32, buyer.Deposits.ToString(), buyer.PlannedDeposits > 0 ? Loc.F("de ~{0} previstos", buyer.PlannedDeposits) : Loc.T("Depósitos")));
-                if (running) { Widgets.Muted(Loc.F("Termina por volta de {0}", (DateTime.Now + buyer.Remaining()).ToString("HH:mm"))); return; }
+                if (running) { Widgets.Muted(T("Ends ", "Termina ") + EndsAt(buyer.Remaining())); Tip(TimeSource); return; }
                 if (Widgets.Button("start", null, StartText, ButtonKind.Primary, MathF.Min(320 * S, Avail), HasRoute ? null : Loc.T("Calcule uma rota primeiro."), !HasRoute, null, 52 * S)) StartRun();
                 var dry = buyer.DryRun;
                 if (Widgets.Toggle("dry", Loc.T("Simulação (não compra nada)"), ref dry, Loc.T("Percorre a rota sem comprar. Desligada por padrão."))) buyer.DryRun = dry;

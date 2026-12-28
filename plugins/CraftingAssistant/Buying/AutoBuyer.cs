@@ -82,50 +82,12 @@ public unsafe partial class AutoBuyer : IDisposable
 
     // ---- tempo estimado ----
     public DateTime? StartedAt; public int ClicksTotal, ClicksDone;
-    double avgCycle, avgSetup, avgMoveSame, avgMoveDc; int nCycle, nSetup, nMoveSame, nMoveDc;
-    DateTime goalT0, moveT0, lastClickT; bool goalClicked, stopReached; int chunkClicks;
     TimeSpan pausedTotal;
-    static void Upd(ref double avg, ref int n, double v) { avg = n == 0 ? v : avg * 0.6 + v * 0.4; n++; }
 
     public TimeSpan Elapsed => StartedAt.HasValue
         ? DateTime.UtcNow - StartedAt.Value - pausedTotal - (Paused ? DateTime.UtcNow - pausedAt : TimeSpan.Zero)
         : TimeSpan.Zero;
 
-    // Estimativa do que falta: tempo por compra (clique+confirmacao+espera), por item (pesquisa+escolha)
-    // e por viagem (viajar + andar ate o balcao). Usa a media REAL medida na execucao; antes disso, valores padrao + seus atrasos.
-    public TimeSpan Remaining()
-    {
-        if (State == Step.Idle) return TimeSpan.Zero;
-        double cycle = nCycle > 0 ? avgCycle : 2 * AvgDelay(BuyDelay) + 4.0;
-        double setup = nSetup > 0 ? avgSetup : 2 * AvgDelay(SearchDelay) + 7.0;
-        double moveSame = nMoveSame > 0 ? avgMoveSame : AvgDelay(WorldDelay) + 40;
-        double moveDc = nMoveDc > 0 ? avgMoveDc : AvgDelay(WorldDelay) + 140;
-        double t = 0;
-        // vendedores que faltam: cada compra, caminhada e ida ao retainer
-        bool inVendors = vi < vendors.Count;
-        t += VendorSeconds();
-        for (int s = w; s < route.Count && s >= 0; s++)
-        {
-            var stop = route[s]; bool cur = s == w && !inVendors;
-            if (!cur || !stopReached) t += stop.Dc == HomeDc ? moveSame : moveDc;
-            var groups = stop.Buys.GroupBy(b => b.Item.Id).ToList();
-            for (int k = 0; k < groups.Count; k++)
-            {
-                int clicks = groups[k].Count();
-                if (cur && k < gi) continue;
-                if (cur && k == gi && stopReached)
-                {
-                    clicks = Math.Max(0, clicks - chunkClicks);
-                    if (!goalClicked) t += setup;
-                }
-                else t += setup;
-                t += clicks * cycle;
-            }
-        }
-        // depositos de cristais que ainda faltam: ~3 min cada (ida ao sino + retainers + volta)
-        t += Math.Max(0, crystalDepositsPlanned - crystalDeposits) * 180;
-        return TimeSpan.FromSeconds(t);
-    }
     public int PlannedDeposits;           // cristais + idas ao retainer da compra em NPC
     int crystalDepositsPlanned, crystalDeposits;
 
@@ -282,7 +244,7 @@ public unsafe partial class AutoBuyer : IDisposable
         vendors = plan.Vendor.OrderBy(v => v.Vendor.Territory).ThenBy(v => v.Vendor.NpcId).ToList();
         foreach (var v in vendors) VendorStatus[v.Item.Id] = ItemStatus.Pending;
         ClicksTotal = route.Sum(s => s.Buys.Count) + vendors.Sum(v => (v.Item.Qty + BatchOf(v.Item.Id) - 1) / BatchOf(v.Item.Id)); ClicksDone = 0;
-        StartedAt = DateTime.UtcNow; moveT0 = DateTime.UtcNow;
+        StartedAt = DateTime.UtcNow; ForecastStarted(plan); MoveStarted(false);
         w = 0; vi = 0; wait = default;
         if (route.Count > 0) BeginStop();
         if (vendors.Count > 0) { State = Step.Vendor; vs = VSub.Start; }
@@ -313,6 +275,7 @@ public unsafe partial class AutoBuyer : IDisposable
         Paused = false; PauseRequested = false;
         pausedTotal += DateTime.UtcNow - pausedAt;
         var now = DateTime.UtcNow;
+        ForgetTimers();
         // o jogador pode ter se mexido ou trocado de mundo durante a pausa: retoma a partir de um estado conhecido
         var cw = CurrentWorld();
         if (cw != null && cw != knownWorld) knownWorld = "";
@@ -353,14 +316,14 @@ public unsafe partial class AutoBuyer : IDisposable
     {
         goals = route[w].Buys.GroupBy(b => b.Item.Id)
             .Select(g => new Goal(g.First().Item, g.Sum(b => b.Offer.Qty), g.Max(b => b.Offer.Price))).ToList();
-        gi = 0; searchStart = default; stopReached = false; goalClicked = false; chunkClicks = 0;
+        gi = 0; searchStart = default; stopReached = goalClicked = goalOk = false; chunkClicks = 0;
     }
 
     void EndStop()
     {
         w++;
         if (w >= route.Count) { AfterRoute(); return; }
-        BeginStop(); closeTries = 0; State = Step.Travel; moveT0 = DateTime.UtcNow;
+        BeginStop(); closeTries = 0; State = Step.Travel; MoveStarted(true);
         wait = Ms(1, WorldDelay);   // atraso entre terminar uma parada e viajar para o proximo mundo
     }
 
@@ -392,7 +355,7 @@ public unsafe partial class AutoBuyer : IDisposable
         BookChunk();
         StopStatus[(route[w].World, Cur.Item.Id)] = st;
         CloseResult();
-        goalClicked = false; chunkClicks = 0;
+        GoalStarted(); chunkClicks = 0;
         gi++;
         if (gi >= goals.Count) { EndStop(); return; }
         searchStart = default; State = Step.Search; wait = Ms(1.2, SearchDelay);
@@ -409,23 +372,24 @@ public unsafe partial class AutoBuyer : IDisposable
         bool keep = resuming; resuming = false;
         if (!keep) { chunkBought = 0; chunkSpent = 0; chunkIdeal = -1; chunkClicks = 0; }
         rowTry = 0; sub = Sub.Type;
+        if (stopReached && knownWorld == "") MoveFinished(route[w].World);
         if (!stopReached)
         {   // mede quanto levou para chegar a este servidor e abrir o Market Board
             stopReached = true;
-            var dur = (DateTime.UtcNow - moveT0).TotalSeconds;
-            if (route[w].Dc == HomeDc) Upd(ref avgMoveSame, ref nMoveSame, dur); else Upd(ref avgMoveDc, ref nMoveDc, dur);
+            var dur = MoveFinished(route[w].World);
+            GoalStarted();
             var cw = CurrentWorld();
             Trip($"Market Board aberto. Esperado='{route[w].World}', o jogo informa='{cw ?? "?"}', tempo {dur:0}s.");
         }
         knownWorld = route[w].World;      // a partir daqui sabemos onde estamos, sem depender de ler o nome do jogo
         sentTravel = false;
-        goalT0 = DateTime.UtcNow; goalClicked = false;
+        if (keep || !goalOk) { GoalStarted(); goalOk = !keep; }     // etapa retomada: a pesquisa recomeça no meio
         StopStatus[(route[w].World, Cur.Item.Id)] = ItemStatus.Buying;
         CurrentLabel = Loc.F("{0} x{1} em {2}", Cur.Item.Name, Cur.Units, route[w].World);
         State = Step.Buying; wait = Ms(0.5, SearchDelay);
     }
 
-    string? CurrentWorld() => Plugin.Objs.LocalPlayer?.CurrentWorld.Value.Name.ExtractText();
+    string? CurrentWorld() => Plugin.Objs.LocalPlayer?.CurrentWorld.ValueNullable?.Name.ExtractText();
 
     IGameObject? FindBoard() => Plugin.Objs
         .Where(o => o.ObjectKind == ObjectKind.EventObj && o.Name.TextValue == Loc.T("Market Board"))
@@ -462,6 +426,7 @@ public unsafe partial class AutoBuyer : IDisposable
                 var cw = CurrentWorld() ?? "";
                 // onde estamos: se ja abrimos um Market Board nesta execucao, isso e mais confiavel que ler o nome do mundo
                 originWorld = knownWorld != "" ? knownWorld : cw;
+                moveAct = Trip(originWorld, stop.World);
 
                 // ja estamos la: NAO manda "/li <mundo>" (o Lifestream responde "Already in this world"); so vai ao balcao
                 if (originWorld == stop.World) { Trip(Loc.F("ja estou em '{0}': vou ao Market Board.", stop.World)); Arrived(); break; }
@@ -589,10 +554,8 @@ public unsafe partial class AutoBuyer : IDisposable
                     case Sub.Click:
                         if (resultAddon == null) { sub = Sub.PickRow; break; }
                         needOffersAfter = now; ignoreOffers = false;     // pacotes depois do clique sao "frescos"
-                        // medicao de tempo: 1o clique do item => preparo (pesquisa); demais => ciclo entre compras
-                        if (!goalClicked) { goalClicked = true; Upd(ref avgSetup, ref nSetup, (now - goalT0).TotalSeconds); }
-                        else Upd(ref avgCycle, ref nCycle, (now - lastClickT).TotalSeconds);
-                        lastClickT = now;
+                        // mede a pesquisa (1o clique do item) ou o ciclo entre compras
+                        Clicked(now);
                         ClickResultRow(pendingRow);
                         State = Step.Confirm; yesAt = default; confirmDeadline = now.AddSeconds(8);
                         break;
@@ -723,7 +686,7 @@ public unsafe partial class AutoBuyer : IDisposable
         route = np.Stops;
         foreach (var s in route) foreach (var b in s.Buys) { StopStatus[(s.World, b.Item.Id)] = ItemStatus.Pending; BoughtOffers.Remove((s.World, b.Item.Id)); }
         ClicksTotal = ClicksDone + route.Sum(s => s.Buys.Count);
-        w = 0; BeginStop(); closeTries = 0; State = Step.Travel; moveT0 = now; wait = Ms(1, WorldDelay);
+        w = 0; BeginStop(); closeTries = 0; State = Step.Travel; MoveStarted(true); wait = Ms(1, WorldDelay);
     }
 
     // ---------- eventos do jogo ----------

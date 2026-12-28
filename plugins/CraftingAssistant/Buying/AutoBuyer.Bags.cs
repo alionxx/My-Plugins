@@ -1,3 +1,4 @@
+using CraftingAssistant.Timing;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
 namespace CraftingAssistant.Buying;
@@ -86,7 +87,7 @@ public unsafe partial class AutoBuyer
         { DepositFail(Loc.T("bolsas e retainers sem espaço; libere espaço para eu continuar comprando")); return; }
         Deposits++;
         Plugin.Chat.Print(Loc.T("[TCBuy] Depósito concluído. Voltando à rota."));
-        dVendor = dRoute = false; CurrentLabel = ""; closeTries = 0; knownWorld = ""; moveT0 = now;
+        dVendor = dRoute = false; CurrentLabel = ""; closeTries = 0; knownWorld = ""; MoveStarted(true);
         State = Step.Travel; wait = Ms(1, WorldDelay);
     }
 
@@ -118,8 +119,6 @@ public unsafe partial class AutoBuyer
         int room = BagRoom(dTrigger), want = Math.Min(BatchOf(dTrigger), pr.Need - pr.Bought);
         if (room < want)
         { DepositFail(Loc.T("bolsas e retainers sem espaço; libere espaço para eu continuar comprando no NPC")); return; }
-        double moves = dMoved * MoveTime;
-        if (dMoved > 0) Upd(ref avgDepTrip, ref nDepTrip, Math.Max(10, (now - dStart).TotalSeconds - moves));
         Deposits++;
         Plugin.Chat.Print(Loc.F("[TCBuy] Depósito concluído ({0} pilhas). Voltando ao vendedor {1}.", dMoved, vendors[vi].Vendor.NpcName));
         dVendor = false; CurrentLabel = ""; vTries = 0; vs = VSub.Start; State = Step.Vendor;
@@ -127,13 +126,12 @@ public unsafe partial class AutoBuyer
     }
 
     // ---------- tempo da etapa de NPC ----------
-    double avgVBuy, avgVMove, avgDepTrip; int nVBuy, nVMove, nDepTrip;    // médias medidas na execução
     DateTime vStartT, vLastBuy;
 
     double MoveTime => 1.0 + AvgDelay(BuyDelay);                          // mover uma pilha para o retainer
-    double VendorBuyTime => nVBuy > 0 ? avgVBuy : 1.3 + AvgDelay(BuyDelay);
-    double VendorMoveTime => nVMove > 0 ? avgVMove : 70;                  // teleporte + caminhada + abrir a loja
-    double DepositTripTime => nDepTrip > 0 ? avgDepTrip : 90;             // ida ao sino + menus dos retainers
+    double VendorBuyTime => Times.Get(Act.ShopBuy) + AvgDelay(BuyDelay);
+    double VendorMoveTime => Times.Get(Act.ShopGo);                     // teleporte + caminhada + abrir a loja
+    double DepositTripTime => Times.Get(Act.BellHome) + Times.Get(Act.Deposit);   // ida ao sino + menus dos retainers
 
     // Idas ao retainer necessárias para comprar estes itens, com o espaço que existe agora nas bolsas.
     (int Trips, int Stacks) VendorTrips(List<(uint Id, int Units)> items, HashSet<uint> deposited, bool emptied)
