@@ -27,6 +27,7 @@ public class BuyerConfig
     // configuracoes
     public float Tolerance { get; set; } = 1.15f;
     public int MaxGilPerItem { get; set; } = 500_000;
+    public bool RouteNames { get; set; }                             // a rota com os nomes dos itens, não só os ícones
     public bool UseVendors { get; set; } = true;
     public int MaxReplans { get; set; } = 3;
     public string AvoidWorlds { get; set; } = "";       // mundos que o plugin nunca visita, separados por vírgula

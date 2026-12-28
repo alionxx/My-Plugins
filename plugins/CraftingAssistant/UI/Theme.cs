@@ -22,16 +22,18 @@ internal static class Theme
 
     // ---------- cores (recalculadas por Configure) ----------
     public static Vector4 Bg { get; private set; } = Hex(0x12141A);
-    public static Vector4 Sidebar { get; private set; } = Hex(0x171A21);
+    /// <summary>Trilho lateral: um degrau acima do fundo.</summary>
+    public static Vector4 Raised { get; private set; } = Hex(0x171A21);
     public static Vector4 Surface { get; private set; } = Hex(0x1C2029);
     public static Vector4 Surface2 { get; private set; } = Hex(0x242936);
     public static Vector4 Surface3 { get; private set; } = Hex(0x2E3443);
     public static Vector4 Border { get; private set; } = Hex(0x2C3240);
-    public static readonly Vector4 BorderSoft = Hex(0xFFFFFF, 0.05f);
+    /// <summary>Fio entre linhas e áreas.</summary>
+    public static readonly Vector4 Line = Hex(0xFFFFFF, 0.075f);
 
-    public static readonly Vector4 Text = Hex(0xE8EAF0);
-    public static readonly Vector4 TextDim = Hex(0xA3A9B8);
-    public static readonly Vector4 TextMute = Hex(0x6E7588);
+    public static readonly Vector4 Text = Hex(0xEFEDEA);
+    public static readonly Vector4 TextDim = Hex(0xBBB7B3);
+    public static readonly Vector4 TextMute = Hex(0x8F8A86);
 
     public static Vector4 Accent { get; private set; } = Hex(0xE0AE4C);
     public static Vector4 AccentDeep { get; private set; } = Hex(0xB8862E);
@@ -41,8 +43,6 @@ internal static class Theme
     public static readonly Vector4 Warning = Hex(0xE8A33D);
     public static readonly Vector4 Danger = Hex(0xE5594F);
     public static readonly Vector4 Info = Hex(0x5B9BF0);
-    public static readonly Vector4 Violet = Hex(0x9A7CF0);
-    public static readonly Vector4 Teal = Hex(0x3FB8AF);
 
     /// <summary>Tamanho escolhido pelo usuário (1 = 100%).</summary>
     public static float UiScale { get; private set; } = 1f;
@@ -89,8 +89,8 @@ internal static class Theme
         var bg = Hex(backgroundRgb);
         var white = Vector4.One;
         Bg = bg;
-        Sidebar = bg.Mix(white, 0.025f).Alpha(1f);
-        Surface = bg.Mix(white, 0.045f).Alpha(1f);
+        Raised = bg.Mix(white, 0.03f).Alpha(1f);
+        Surface = bg.Mix(white, 0.05f).Alpha(1f);
         Surface2 = bg.Mix(white, 0.085f).Alpha(1f);
         Surface3 = bg.Mix(white, 0.13f).Alpha(1f);
         Border = bg.Mix(white, 0.11f).Alpha(1f);
@@ -111,8 +111,9 @@ internal static class Theme
         Col(ImGuiCol.FrameBg, Surface2);
         Col(ImGuiCol.FrameBgHovered, Surface3);
         Col(ImGuiCol.FrameBgActive, Surface3);
+        // a barra do título tem a mesma cor da janela, com ou sem foco: as duas parecem uma peça só
         Col(ImGuiCol.TitleBg, Bg.Alpha(opacity));
-        Col(ImGuiCol.TitleBgActive, Sidebar.Alpha(opacity));
+        Col(ImGuiCol.TitleBgActive, Bg.Alpha(opacity));
         Col(ImGuiCol.TitleBgCollapsed, Bg.Alpha(opacity));
         Col(ImGuiCol.Button, Surface2);
         Col(ImGuiCol.ButtonHovered, Surface3);
@@ -130,32 +131,51 @@ internal static class Theme
         Col(ImGuiCol.ScrollbarGrab, Surface3);
         Col(ImGuiCol.ScrollbarGrabHovered, Surface3.Mix(Vector4.One, 0.08f));
         Col(ImGuiCol.ScrollbarGrabActive, Accent.Alpha(0.6f));
-        Col(ImGuiCol.Separator, Border);
+        Col(ImGuiCol.Separator, Line);
         Col(ImGuiCol.ResizeGrip, Vector4.Zero);
         Col(ImGuiCol.ResizeGripHovered, Accent.Alpha(0.4f));
         Col(ImGuiCol.ResizeGripActive, Accent.Alpha(0.7f));
         Col(ImGuiCol.NavHighlight, Accent.Alpha(0.5f));
-        Col(ImGuiCol.TableHeaderBg, Surface2);
-        Col(ImGuiCol.TableRowBgAlt, Vector4.One.Alpha(0.02f));
-        Col(ImGuiCol.TableBorderLight, Border);
-        Col(ImGuiCol.TableBorderStrong, Border);
+        Col(ImGuiCol.TableHeaderBg, Vector4.Zero);
+        Col(ImGuiCol.TableRowBgAlt, Vector4.Zero);
+        Col(ImGuiCol.TableBorderLight, Line);
+        Col(ImGuiCol.TableBorderStrong, Line);
 
-        Var(ImGuiStyleVar.WindowRounding, 10 * s);
-        Var(ImGuiStyleVar.ChildRounding, 8 * s);
-        Var(ImGuiStyleVar.FrameRounding, 6 * s);
-        Var(ImGuiStyleVar.PopupRounding, 8 * s);
-        Var(ImGuiStyleVar.GrabRounding, 6 * s);
+        Var(ImGuiStyleVar.WindowRounding, 8 * s);
+        Var(ImGuiStyleVar.ChildRounding, 5 * s);
+        Var(ImGuiStyleVar.FrameRounding, 4 * s);
+        Var(ImGuiStyleVar.PopupRounding, 5 * s);
+        Var(ImGuiStyleVar.GrabRounding, 4 * s);
         Var(ImGuiStyleVar.ScrollbarRounding, 8 * s);
-        Var(ImGuiStyleVar.ScrollbarSize, 10 * s);
+        Var(ImGuiStyleVar.ScrollbarSize, 9 * s);
         Var(ImGuiStyleVar.WindowBorderSize, 1);
         Var(ImGuiStyleVar.ChildBorderSize, 0);
         Var(ImGuiStyleVar.FrameBorderSize, 0);
         Var(ImGuiStyleVar.PopupBorderSize, 1);
         Var(ImGuiStyleVar.WindowPadding, new Vector2(0, 0));
-        Var(ImGuiStyleVar.FramePadding, new Vector2(10, 6) * s);
         Var(ImGuiStyleVar.ItemSpacing, new Vector2(8, 8) * s);
-        Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(6, 6) * s);
-        Var(ImGuiStyleVar.CellPadding, new Vector2(8, 5) * s);
+        Var(ImGuiStyleVar.CellPadding, new Vector2(9, 3) * s);
+    }
+
+    /// <summary>
+    /// Medidas da barra do título, com a fonte dela já aplicada. O ImGui aumenta a área de clique dos botões com o FramePadding.X
+    /// (e o centro do X caía no botão vizinho): com zero, cada botão responde só no próprio espaço.
+    /// A altura é inteira para não sobrar uma fresta entre a barra e o conteúdo.
+    /// </summary>
+    public static void PushTitleBar()
+    {
+        var font = ImGui.GetFontSize();
+        var height = MathF.Round(34 * Scale);
+        Var(ImGuiStyleVar.FramePadding, new Vector2(0, MathF.Max(0, (height - font) / 2)));
+        Var(ImGuiStyleVar.ItemInnerSpacing, Vector2.Zero);
+    }
+
+    /// <summary>Medidas do conteúdo da janela (3 variáveis; desfazer com PopStyleVar(3)).</summary>
+    public static void PushContent()
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 5) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(5, 5) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 8) * Scale);
     }
 
     public static void Pop()

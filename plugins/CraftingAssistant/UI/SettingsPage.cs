@@ -26,23 +26,15 @@ internal sealed class SettingsPage
 
     public void Draw()
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
-        var pad = (Avail < 620 * S ? new Vector2(14, 12) : new Vector2(26, 22)) * S;
-        ImGui.SetCursorPos(pad);
-        if (ImGui.BeginChild("##settingsInner", ImGui.GetContentRegionAvail() - new Vector2(pad.X, 6 * S), false))
+        Cover("setTabs", T("Settings", "Ajustes"), T("Changes right away and is saved.", "Muda na hora e fica salvo."), new (FontAwesomeIcon, string, string?, Vector4)[]
         {
-            PageHeader(T("Settings", "Configurações"), T("Everything is saved automatically.", "Tudo é salvo automaticamente."));
-            var items = new List<(FontAwesomeIcon, string, string?, Vector4)>
-            {
-                (FontAwesomeIcon.Cog, T("General", "Geral"), null, Theme.TextDim),
-                (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, Theme.TextDim),
-                (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), null, Theme.TextDim),
-                (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), null, Theme.TextDim),
-            };
-            Widgets.Segmented("setTabs", items, ref section);
-            ImGui.Dummy(new Vector2(0, 6 * S));
-
-            ImGui.PushID(section);
+            (FontAwesomeIcon.Cog, T("General", "Geral"), null, default),
+            (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, default),
+            (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), null, default),
+            (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), null, default),
+        }, ref section);
+        Page($"##set{section}", () =>
+        {
             switch (section)
             {
                 case 1: planner.DrawSettings(); break;
@@ -50,10 +42,7 @@ internal sealed class SettingsPage
                 case 3: crafter.DrawSettings(); break;
                 default: DrawGeneral(); break;
             }
-            ImGui.PopID();
-        }
-        ImGui.EndChild();
-        ImGui.PopStyleVar();
+        });
 
         // salva quando nenhum controle está sendo arrastado
         if (dirty && !ImGui.IsAnyItemActive()) { dirty = false; cfg.Save(); }
@@ -61,68 +50,80 @@ internal sealed class SettingsPage
 
     void DrawGeneral()
     {
-        if (ImGui.BeginChild("##general", ImGui.GetContentRegionAvail(), false))
+        var loaded = Replaced.Where(r => Plugin.PluginInterface.InstalledPlugins.Any(p => p.InternalName == r.InternalName && p.IsLoaded)).Select(r => r.Name).ToList();
+        if (loaded.Count > 0)
+            Section("##old", () =>
+            {
+                Heading(T("Old plugins still enabled", "Plugins antigos ainda ligados"));
+                Wrap(string.Join(", ", loaded), Theme.Warning);
+                Wrap(T("This plugin already does what they do. Disable them so the old commands open here and two copies never act at the same time.",
+                       "Este plugin já faz o que eles fazem. Desligue-os para os comandos antigos abrirem aqui e para duas cópias nunca agirem ao mesmo tempo."), Theme.TextMute);
+            });
+        Section("##look", DrawAppearance);
+    }
+
+    /// <summary>Uma opção: nome à esquerda e escolhas à direita (embaixo, se não couber).</summary>
+    static void Row(string label, Action body)
+    {
+        var column = 200 * S;
+        if (Avail < column + 260 * S) { Label(label); body(); Gap(6); return; }
+        var x = ImGui.GetCursorPosX();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(label);
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(x + column);
+        ImGui.BeginGroup();
+        body();
+        ImGui.EndGroup();
+        Gap(6);
+    }
+
+    /// <summary>Botões em que um fica marcado.</summary>
+    static void Choice(string id, IEnumerable<(string Label, bool On, Action Pick)> options)
+    {
+        var first = true;
+        foreach (var (label, on, pick) in options)
         {
-            var loaded = Replaced.Where(r => Plugin.PluginInterface.InstalledPlugins.Any(p => p.InternalName == r.InternalName && p.IsLoaded)).Select(r => r.Name).ToList();
-            if (loaded.Count > 0)
-                Card("##old", () =>
-                {
-                    CardTitle(T("Old plugins still enabled", "Plugins antigos ainda ligados"));
-                    Wrap(string.Join(", ", loaded), Theme.Warning);
-                    Wrap(T("This plugin already does what they do. Disable them so the old commands open here and two copies never act at the same time.",
-                           "Este plugin já faz o que eles fazem. Desligue-os para os comandos antigos abrirem aqui e para duas cópias nunca agirem ao mesmo tempo."), Theme.TextMute);
-                }, Theme.Warning);
-            Card("##look", DrawAppearance, Theme.Accent);
+            if (!first) SameLineIf(Widgets.ButtonWidth(null, label), 4 * S);
+            first = false;
+            if (Widgets.Button(id + label, null, label, on ? ButtonKind.Secondary : ButtonKind.Ghost)) pick();
+            if (on) ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), Theme.Accent.U32(), 4 * S);
         }
-        ImGui.EndChild();
     }
 
     float? pendingScale;
 
     static (string Label, float Value)[] SizePresets => new[] { (T("Small", "Pequeno"), 0.85f), ("Normal", 1f), (T("Large", "Grande"), 1.15f), (T("Huge", "Enorme"), 1.3f) };
-    static (string Mode, FontAwesomeIcon Icon, string Label)[] SidebarModes => new[]
-    {
-        ("auto", FontAwesomeIcon.Magic, T("Automatic", "Automática")), ("full", FontAwesomeIcon.Columns, T("Full", "Completa")), ("compact", FontAwesomeIcon.Bars, T("Icons only", "Só ícones")),
-    };
 
     void DrawAppearance()
     {
-        CardTitle(T("Appearance", "Aparência"), T("Changes right away and is saved.", "Muda na hora e fica salvo."));
-        Widgets.Dim("Language / Idioma");
-        foreach (var (code, label) in new[] { ("en", "English"), ("pt-BR", "Português (BR)") })
+        Heading(T("Appearance", "Aparência"));
+        Gap(4);
+        Row("Language / Idioma", () => Choice("lang", new[] { ("en", "English"), ("pt-BR", "Português (BR)") }
+            .Select(o => (o.Item2, cfg.Language == o.Item1, (Action)(() => { cfg.Language = o.Item1; dirty = true; Loc.Pt = o.Item1 == "pt-BR"; })))));
+        Row(T("Accent color", "Cor de destaque"), () =>
         {
-            if (code == "pt-BR") SameLineIf(Widgets.ButtonWidth(null, label), 6 * S);
-            var on = cfg.Language == code;
-            if (Widgets.Button("lang" + code, null, label, on ? ButtonKind.Primary : ButtonKind.Secondary)) { cfg.Language = code; dirty = true; Loc.Pt = code == "pt-BR"; }
-        }
-        ImGui.Dummy(new Vector2(0, 2 * S));
-        Widgets.Dim(T("Accent color", "Cor de destaque"));
-        Swatches("acc", Theme.AccentPresets, cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
-        CustomColor("accCustom", cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
-        ImGui.Dummy(new Vector2(0, 2 * S));
-
-        Widgets.Dim(T("Background", "Fundo"));
-        Swatches("bg", Theme.BackgroundPresets, cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
-        CustomColor("bgCustom", cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
-        ImGui.Dummy(new Vector2(0, 2 * S));
-
-        var op = cfg.WindowOpacity * 100f;
-        if (Labeled(T("Window opacity (%)", "Opacidade da janela (%)"), 240 * S, id => ImGui.SliderFloat(id, ref op, 50, 100, "%.0f"),
-                T("Makes the window background transparent to see the game behind.", "Deixa o fundo da janela transparente para ver o jogo atrás."))) { cfg.WindowOpacity = op / 100f; dirty = true; }
-
-        ImGui.Dummy(new Vector2(0, 2 * S));
-        Widgets.Dim(T("Text and interface size", "Tamanho do texto e da interface"));
-        for (int i = 0; i < SizePresets.Length; i++)
+            Swatches("acc", Theme.AccentPresets, cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
+            CustomColor("accCustom", cfg.AccentColor, c => { cfg.AccentColor = c; dirty = true; });
+        });
+        Row(T("Background", "Fundo"), () =>
         {
-            var (label, value) = SizePresets[i];
-            if (i > 0) SameLineIf(Widgets.ButtonWidth(null, label), 6 * S);
-            var on = Math.Abs(cfg.UiScale - value) < 0.01f;
-            if (Widgets.Button("sz" + label, null, label, on ? ButtonKind.Primary : ButtonKind.Secondary)) { cfg.UiScale = value; pendingScale = null; dirty = true; }
-        }
-        var pct = (pendingScale ?? cfg.UiScale) * 100f;
-        Labeled(T("Fine tune (%)", "Ajuste fino (%)"), 240 * S, id =>
+            Swatches("bg", Theme.BackgroundPresets, cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
+            CustomColor("bgCustom", cfg.BackgroundColor, c => { cfg.BackgroundColor = c; dirty = true; });
+        });
+        Row(T("Window opacity", "Opacidade da janela"), () =>
         {
-            var changed = ImGui.SliderFloat(id, ref pct, 70, 160, "%.0f%%");
+            var op = cfg.WindowOpacity * 100f;
+            ImGui.SetNextItemWidth(MathF.Min(240 * S, Avail));
+            if (ImGui.SliderFloat("##opacity", ref op, 50, 100, "%.0f%%")) { cfg.WindowOpacity = op / 100f; dirty = true; }
+            Tip(T("Makes the window background transparent to see the game behind.", "Deixa o fundo da janela transparente para ver o jogo atrás."));
+        });
+        Row(T("Size", "Tamanho"), () =>
+        {
+            Choice("sz", SizePresets.Select(p => (p.Label, Math.Abs(cfg.UiScale - p.Value) < 0.01f, (Action)(() => { cfg.UiScale = p.Value; pendingScale = null; dirty = true; }))));
+            var pct = (pendingScale ?? cfg.UiScale) * 100f;
+            ImGui.SetNextItemWidth(MathF.Min(240 * S, Avail));
+            ImGui.SliderFloat("##scale", ref pct, 70, 160, "%.0f%%");
             if (ImGui.IsItemActive()) pendingScale = pct / 100f;
             if (ImGui.IsItemDeactivated() && pendingScale.HasValue)
             {
@@ -130,26 +131,14 @@ internal sealed class SettingsPage
                 dirty = true;
                 pendingScale = null;
             }
-            return changed;
-        }, T("Drag and release: the size changes when you release.", "Arraste e solte: o tamanho muda quando você solta."));
-
-        ImGui.Dummy(new Vector2(0, 2 * S));
-        Widgets.Dim(T("Sidebar", "Barra lateral"));
-        for (int i = 0; i < SidebarModes.Length; i++)
-        {
-            var (mode, icon, label) = SidebarModes[i];
-            if (i > 0) SameLineIf(Widgets.ButtonWidth(icon, label), 6 * S);
-            var on = cfg.SidebarMode == mode;
-            if (Widgets.Button("sb" + mode, icon, label, on ? ButtonKind.Primary : ButtonKind.Secondary, 0,
-                    mode == "auto" ? T("Turns into icons only when the window gets narrow.", "Vira só ícones quando a janela fica estreita.") : null)) { cfg.SidebarMode = mode; dirty = true; }
-        }
-
-        ImGui.Dummy(new Vector2(0, 4 * S));
-        if (Widgets.Button("lookReset", FontAwesomeIcon.Undo, T("Restore defaults", "Restaurar padrão"), ButtonKind.Ghost))
+            Tip(T("Drag and release: the size changes when you release.", "Arraste e solte: o tamanho muda quando você solta."));
+        });
+        Gap(4);
+        if (Widgets.Button("lookReset", null, T("Restore defaults", "Restaurar padrão")))
         {
             var d = new Configuration();
             cfg.AccentColor = d.AccentColor; cfg.BackgroundColor = d.BackgroundColor;
-            cfg.WindowOpacity = d.WindowOpacity; cfg.UiScale = d.UiScale; cfg.SidebarMode = d.SidebarMode;
+            cfg.WindowOpacity = d.WindowOpacity; cfg.UiScale = d.UiScale;
             pendingScale = null; dirty = true;
         }
     }

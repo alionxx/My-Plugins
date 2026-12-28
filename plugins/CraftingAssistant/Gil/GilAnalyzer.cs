@@ -13,6 +13,9 @@ public sealed record SalesWindow(int Days, int Sales, long Units, double Avg, do
 
 public enum Verdict { Unknown, Bad, Risky, Caution, Good }
 public enum SafetyLevel { VeryLow, Low, Medium, High }
+/// <summary>Uma parte da nota: de 0 a 1 em cada critério.</summary>
+public sealed record SafetyPart(string Name, double Value, string Tip);
+
 public sealed record Reason(bool Good, string Text);
 
 /// <summary>Tudo o que a análise precisa, já buscado.</summary>
@@ -71,6 +74,10 @@ public sealed class GilResult
     public SafetyLevel Level => Safety >= 75 ? SafetyLevel.High : Safety >= 55 ? SafetyLevel.Medium : Safety >= 35 ? SafetyLevel.Low : SafetyLevel.VeryLow;
     public Verdict Verdict { get; set; }
     public List<Reason> Reasons { get; } = new();
+    /// <summary>De onde vem a nota de segurança.</summary>
+    public List<SafetyPart> Parts { get; } = new();
+    /// <summary>As vendas dos últimos 30 dias usadas na conta (sem as absurdas).</summary>
+    public List<Sale> Sales { get; set; } = new();
 
     public SalesWindow Window(int days) => Windows.First(w => w.Days == days);
 }
@@ -101,6 +108,7 @@ public static class GilAnalyzer
             r.OutliersIgnored = sales.Count - normal.Count;
             sales = normal;
         }
+        r.Sales = sales;
         foreach (var d in Days)
         {
             var w = sales.Where(s => x.Now - s.Time <= TimeSpan.FromDays(d)).ToList();
@@ -190,11 +198,14 @@ public static class GilAnalyzer
         double trend = w3.Sales >= 3 && w7.Median > 0 && !thinWeek ? w3.Median / w7.Median : 1;
 
         // ---------- segurança: 0 a 100 ----------
-        double score = 35 * Ramp(r.Cushion, 0, 0.40)                                   // folga até o prejuízo
-                     + 25 * (v > 0 ? Ramp(Math.Log(Math.Clamp(1 / r.YourPerDay, 1, 14)), Math.Log(14), 0) : 0)   // velocidade
-                     + 15 * Ramp(supplyDays, 10, 1)                                    // concorrência
-                     + 15 * Ramp(cv, 0.60, 0.10)                                       // preço estável
-                     + 10 * Ramp(trend, 0.75, 1);                                      // tendência
+        double margin = Ramp(r.Cushion, 0, 0.40), speed = v > 0 ? Ramp(Math.Log(Math.Clamp(1 / r.YourPerDay, 1, 14)), Math.Log(14), 0) : 0,
+               rivals = Ramp(supplyDays, 10, 1), steady = Ramp(cv, 0.60, 0.10), rising = Ramp(trend, 0.75, 1);
+        double score = 35 * margin + 25 * speed + 15 * rivals + 15 * steady + 10 * rising;
+        r.Parts.Add(new(T("Margin", "Margem"), margin, T($"The price can drop {Math.Max(0, r.Cushion):P0} before you lose gil. Weight: 35.", $"O preço pode cair {Math.Max(0, r.Cushion):P0} antes de dar prejuízo. Peso: 35.")));
+        r.Parts.Add(new(T("Demand", "Procura"), speed, T($"The world buys about {v:0.#} per day and you sell about {r.YourPerDay:0.#}. Weight: 25.", $"O mundo compra cerca de {v:0.#} por dia e você vende cerca de {r.YourPerDay:0.#}. Peso: 25.")));
+        r.Parts.Add(new(T("Free space", "Espaço"), rivals, T($"{r.CompetingUnits:N0} units from {r.CompetingSellers} seller(s) near your price. Weight: 15.", $"{r.CompetingUnits:N0} unidades de {r.CompetingSellers} vendedor(es) perto do seu preço. Peso: 15.")));
+        r.Parts.Add(new(T("Stability", "Estabilidade"), steady, T("How little the price changes from one sale to the next. Weight: 15.", "Quanto o preço se mantém de uma venda para a outra. Peso: 15.")));
+        r.Parts.Add(new(T("Trend", "Tendência"), rising, T("The last 3 days compared with the week. Weight: 10.", "Os últimos 3 dias comparados com a semana. Peso: 10.")));
         // poucos dados ou prejuízo limitam a nota, por melhor que o resto pareça
         if (thinWeek) score = Math.Min(score, 45);
         if (w30.Sales < 3) score = Math.Min(score, 15);

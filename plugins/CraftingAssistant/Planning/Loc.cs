@@ -43,7 +43,6 @@ public static class Loc
 
     private static readonly Dictionary<string, string> En = new()
     {
-        ["  ·  tudo em mãos"] = "  ·  all in hand",
         [" (cópia)"] = " (copy)",
         ["1 produto"] = "1 product",
         ["Clique para ver o inventário"] = "Click to view the inventory",

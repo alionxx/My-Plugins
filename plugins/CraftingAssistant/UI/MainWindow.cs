@@ -13,7 +13,7 @@ namespace CraftingAssistant.UI;
 
 public enum Tab { Flow, Plan, Buy, Craft, Gil, Settings }
 
-/// <summary>Janela única do plugin: barra do topo com as abas Fazer tudo, Planejar, Comprar, Craftar e Gil Making, e a tela da aba escolhida embaixo.</summary>
+/// <summary>Janela única do plugin: o menu à esquerda, a tela da aba escolhida e, enquanto algo roda, a barra de andamento no rodapé.</summary>
 public sealed class MainWindow : Window
 {
     readonly FlowEngine flow;
@@ -25,20 +25,25 @@ public sealed class MainWindow : Window
     readonly Runner runner;
     readonly CrafterView crafterView;
     readonly SettingsPage settings;
+    readonly RunBar runBar;
 
     Tab tab = Tab.Flow;
-    IDisposable? bodyFont;
+    IDisposable? titleFont;
 
     static float S => Theme.Scale;
 
+    /// <summary>O recuo do título vem de espaços: a barra não tem margem lateral (veja Theme.PushTitleBar).</summary>
+    internal static string Title(string text) => "   " + text;
+
     public MainWindow(FlowEngine flow, FlowView flowView, GilView gilView, PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
-        : base("Crafting Assistant###CraftingAssistant", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+        : base(Title("Crafting Assistant") + "###CraftingAssistant", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.flow = flow; this.flowView = flowView;
         flowView.OpenTab = t => tab = t;
         this.gilView = gilView;
         gilView.OpenTab = t => tab = t;
         this.planner = planner; this.buyer = buyer; this.buyerView = buyerView; this.runner = runner; this.crafterView = crafterView;
+        runBar = new RunBar(flow, buyer, runner);
         settings = new SettingsPage(planner.View, buyerView, crafterView);
         Size = new Vector2(1100, 780);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -58,21 +63,31 @@ public sealed class MainWindow : Window
         IsOpen = true;
     }
 
-    public override void PreDraw() => bodyFont = Plugin.PushStyle();
+    public override void PreDraw() => titleFont = Plugin.PushStyle();
 
     public override void PostDraw()
     {
-        bodyFont?.Dispose();
-        bodyFont = null;
+        titleFont?.Dispose();
+        titleFont = null;
         Theme.Pop();
     }
 
     public override void Draw()
     {
-        DrawTopBar();
+        using var style = Plugin.PushContent();
+        var origin = ImGui.GetCursorScreenPos();
+        var whole = ImGui.GetContentRegionAvail();
+        var narrow = whole.X < 780 * S;
+        var dock = MathF.Round((narrow ? 88 : 152) * S);
+        DrawDock(origin, new Vector2(dock, whole.Y), narrow);
 
         // cada aba fica no seu próprio quadro: rolagem e IDs não se misturam
-        if (ImGui.BeginChild($"##tab{tab}", ImGui.GetContentRegionAvail(), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        var start = origin + new Vector2(dock, 0);
+        var area = new Vector2(whole.X - dock, whole.Y);
+        Art.Backdrop(tab, start, area.X, MathF.Min(Art.PaintingHeight, whole.Y));
+        if (runBar.Visible) area.Y -= RunBar.Height;
+        ImGui.SetCursorScreenPos(start);
+        if (ImGui.BeginChild($"##tab{tab}", area, false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             switch (tab)
             {
@@ -85,74 +100,55 @@ public sealed class MainWindow : Window
             }
         }
         ImGui.EndChild();
+        if (runBar.Visible)
+        {
+            ImGui.SetCursorScreenPos(start + new Vector2(0, area.Y));
+            if (runBar.Draw() is { } open) tab = open;
+        }
 
         buyerView.AutoSave();
         crafterView.AutoSave();
     }
 
-    void DrawTopBar()
+    // navegação: ícone e nome lado a lado; em janela estreita, o nome vai para baixo do ícone
+    void DrawDock(Vector2 start, Vector2 size, bool narrow)
     {
         var dl = ImGui.GetWindowDrawList();
-        var origin = ImGui.GetCursorScreenPos();
-        var start = ImGui.GetCursorPos();
-        var w = ImGui.GetContentRegionAvail().X;
-        var h = 58 * S;
-        var pad = 14 * S;
-        var narrow = w < 620 * S;
-
-        dl.AddRectFilled(origin, origin + new Vector2(w, h), Theme.Sidebar.U32());
-        dl.AddLine(origin + new Vector2(0, h), origin + new Vector2(w, h), Theme.Border.U32());
-
-        // marca (janela estreita: só o ícone)
-        var logo = 34 * S;
-        var p = origin + new Vector2(pad, (h - logo) / 2);
-        dl.AddRectFilled(p, p + new Vector2(logo), Theme.Accent.U32(), 9 * S);
-        dl.AddRectFilled(p, p + new Vector2(logo, logo / 2), Vector4.One.Alpha(0.12f).U32(), 9 * S);
-        Widgets.DrawIconCentered(dl, p + new Vector2(logo / 2), FontAwesomeIcon.Hammer, Theme.AccentText);
-        var x = pad + logo + 14 * S;
-        if (!narrow)
+        dl.AddRectFilled(start, start + size, Theme.Raised.U32(), 8 * S, ImDrawFlags.RoundCornersBottomLeft);
+        var items = new (Tab Tab, string Label, bool Running)[]
         {
-            using (Plugin.Fonts.Heading.Push())
-            {
-                const string name = "CRAFTING ASSISTANT";
-                var ts = ImGui.CalcTextSize(name);
-                dl.AddText(origin + new Vector2(x, (h - ts.Y) / 2), Theme.Text.U32(), name);
-                x += ts.X + 24 * S;
-            }
-        }
-
-        // abas
-        var barH = 34 * S;
-        var gear = 34 * S;
-        var tabsW = MathF.Max(120 * S, w - x - gear - pad * 2);
-        ImGui.SetCursorPos(start + new Vector2(x, (h - barH) / 2));
-        if (ImGui.BeginChild("##tabs", new Vector2(tabsW, barH), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+            (Tab.Flow, T("Do it all", "Fazer tudo"), flow.Running),
+            (Tab.Plan, T("Plan", "Planejar"), false),
+            (Tab.Buy, T("Buy", "Comprar"), buyer.State != Step.Idle),
+            (Tab.Craft, T("Craft", "Craftar"), runner.Running),
+            (Tab.Gil, "Gil Making", false),
+            (Tab.Settings, T("Settings", "Ajustes"), false),
+        };
+        var pad = 8 * S;
+        var icon = 28 * S;
+        var line = ImGui.GetTextLineHeight();
+        // janela baixa: aperta as linhas
+        var step = MathF.Min((narrow ? icon + line + 20 * S : 46 * S), (size.Y - pad * 2) / items.Length);
+        for (var i = 0; i < items.Length; i++)
         {
-            var (buyText, buyColor) = RunBadge(buyer.State != Step.Idle, buyer.Paused || buyer.PauseRequested);
-            var (craftText, craftColor) = RunBadge(runner.Running, runner.Paused || runner.PauseRequested);
-            var (flowText, flowColor) = RunBadge(flow.Running, flow.Paused);
-            var items = new List<(FontAwesomeIcon, string, string?, Vector4)>
-            {
-                (FontAwesomeIcon.Magic, T("Do it all", "Fazer tudo"), flowText, flowColor),
-                (FontAwesomeIcon.ClipboardList, T("Plan", "Planejar"), null, Theme.TextDim),
-                (FontAwesomeIcon.ShoppingCart, T("Buy", "Comprar"), buyText, buyColor),
-                (FontAwesomeIcon.Hammer, T("Craft", "Craftar"), craftText, craftColor),
-                (FontAwesomeIcon.Coins, "Gil Making", null, Theme.TextDim),
-            };
-            var selected = tab == Tab.Settings ? -1 : (int)tab;
-            if (Widgets.Segmented("mainTabs", items, ref selected)) tab = (Tab)selected;
+            var (t, label, running) = items[i];
+            var p = start + new Vector2(pad, i == items.Length - 1 ? size.Y - step - pad : pad + step * i);
+            var q = p + new Vector2(size.X - pad * 2, step - 4 * S);
+            ImGui.SetCursorScreenPos(p);
+            if (ImGui.InvisibleButton($"##main{t}", new Vector2(q.X - p.X, step))) tab = t;
+            var hovered = ImGui.IsItemHovered();
+            var active = tab == t;
+            var bg = active ? Theme.Raised.Mix(Theme.Accent, 0.16f) : hovered ? Theme.Surface2 : Theme.Raised;
+            if (active || hovered) dl.AddRectFilled(p, q, bg.U32(), 8 * S);
+            var mid = (p + q) / 2;
+            var at = narrow ? new Vector2(mid.X - icon / 2, mid.Y - (icon + line + 3 * S) / 2) : new Vector2(p.X + 12 * S, mid.Y - icon / 2);
+            MenuIcons.Draw(dl, t, at, icon, active ? Theme.Accent : hovered ? Theme.Text : Theme.TextDim);
+            var name = narrow ? new Vector2(mid.X - ImGui.CalcTextSize(label).X / 2, at.Y + icon + 3 * S) : new Vector2(at.X + icon + 12 * S, mid.Y - line / 2);
+            dl.AddText(name, (active || hovered ? Theme.Text : Theme.TextDim).U32(), label);
+            if (!running) continue;
+            var c = narrow ? at + new Vector2(icon + 2 * S, 0) : new Vector2(q.X - 12 * S, mid.Y);
+            dl.AddCircleFilled(c, 6 * S, bg.U32());
+            dl.AddCircleFilled(c, 4 * S, Theme.Success.U32());
         }
-        ImGui.EndChild();
-
-        ImGui.SetCursorPos(start + new Vector2(w - pad - gear, (h - ImGui.GetFrameHeight()) / 2));
-        if (Widgets.Button("gear", FontAwesomeIcon.Cog, null, tab == Tab.Settings ? ButtonKind.Primary : ButtonKind.Ghost, gear, T("Settings", "Configurações")))
-            tab = Tab.Settings;
-
-        ImGui.SetCursorPos(start + new Vector2(0, h + 1));
     }
-
-    static (string? Text, Vector4 Color) RunBadge(bool running, bool paused) =>
-        !running ? (null, Theme.TextDim)
-        : paused ? (T("paused", "pausado"), Theme.Warning)
-        : (T("running", "rodando"), Theme.Success);
 }

@@ -104,13 +104,28 @@ public sealed class Plugin : IDalamudPlugin
         return cfg;
     }
 
-    /// <summary>Aplica a aparência escolhida e empurra o tema e a fonte do texto. Depois: descartar a fonte e Theme.Pop().</summary>
+    /// <summary>Aplica a aparência escolhida e a barra do título. Depois: descartar a fonte e Theme.Pop(). O conteúdo usa PushContent.</summary>
     internal static IDisposable PushStyle()
     {
         Theme.Configure(Cfg.AccentColor, Cfg.BackgroundColor, Cfg.WindowOpacity, Cfg.UiScale);
         Fonts.EnsureScale(Cfg.UiScale);
         Theme.Push();
-        return Fonts.Body.Push();
+        var font = Fonts.Section.Push();
+        Theme.PushTitleBar();
+        return font;
+    }
+
+    /// <summary>Fonte e medidas do conteúdo da janela, até descartar.</summary>
+    internal static IDisposable PushContent()
+    {
+        var font = Fonts.Body.Push();
+        Theme.PushContent();
+        return new ContentStyle(font);
+    }
+
+    sealed class ContentStyle(IDisposable font) : IDisposable
+    {
+        public void Dispose() { Dalamud.Bindings.ImGui.ImGui.PopStyleVar(3); font.Dispose(); }
     }
 
     /// <summary>No mundo de origem (só nele o sino abre os seus retainers).</summary>
