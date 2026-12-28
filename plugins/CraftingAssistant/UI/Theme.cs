@@ -143,7 +143,7 @@ internal static class Theme
 
         Var(ImGuiStyleVar.WindowRounding, 8 * s);
         Var(ImGuiStyleVar.ChildRounding, 5 * s);
-        Var(ImGuiStyleVar.FrameRounding, 4 * s);
+        Var(ImGuiStyleVar.FrameRounding, 6 * s);
         Var(ImGuiStyleVar.PopupRounding, 5 * s);
         Var(ImGuiStyleVar.GrabRounding, 4 * s);
         Var(ImGuiStyleVar.ScrollbarRounding, 8 * s);
@@ -173,7 +173,7 @@ internal static class Theme
     /// <summary>Medidas do conteúdo da janela (3 variáveis; desfazer com PopStyleVar(3)).</summary>
     public static void PushContent()
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 5) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(14, 8) * Scale);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(5, 5) * Scale);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 8) * Scale);
     }

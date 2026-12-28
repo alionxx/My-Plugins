@@ -25,6 +25,9 @@ public class CrafterView
 
     static float S => Theme.Scale;
 
+    /// <summary>Mostra os materiais dos produtos antes do cálculo (definido pela MainWindow).</summary>
+    public Action<IReadOnlyList<CraftEntry>, string>? DrawNeeds { get; set; }
+
     public CrafterView(CrafterConfig c, GameData d, StockTracker s, Runner r)
     {
         cfg = c; data = d; stock = s; runner = r;
@@ -77,39 +80,51 @@ public class CrafterView
         };
         var sub = runner.Running ? PhaseText() : page == Page.Steps && PlanStale ? T("The list changed: calculate again.", "A lista mudou: calcule de novo.")
             : page == Page.Steps && status != "" ? status : T("Steps that fit your inventory, crafted by Artisan.", "Etapas que cabem no seu inventário, craftadas pelo Artisan.");
-        if (Cover("craftPages", T("Craft", "Craftar"), sub, tabs, ref sel, page == Page.Steps ? ActionsWidth() : 0, page == Page.Steps ? DrawActions : null)) page = (Page)sel;
+        if (Cover("craftPages", T("Craft", "Craftar"), sub, tabs, ref sel)) page = (Page)sel;
         switch (page)
         {
             case Page.Stock: Page("##stock", DrawStock); break;
             case Page.Run: Page("##run", DrawRun); break;
-            default: Page("##steps", () => { DrawList(); Gap(10); DrawPlan(); }); break;
+            default: Desk("##steps", () => { DrawList(); Gap(10); DrawPlan(); }, Acts(), DrawInfo, DrawOptions); break;
         }
     }
 
     string CalcText => calculating ? T("Calculating...", "Calculando...") : plan != null ? T("Calculate again", "Calcular de novo") : T("Calculate steps", "Calcular etapas");
     static string GoText => T("Go to the run", "Ir para a execução");
     bool Fresh => plan is { Batches.Count: > 0 } && !PlanStale && !runner.Running;
-    float ActionsWidth() => Widgets.ButtonWidth(null, CalcText) + (Fresh ? Widgets.ButtonWidth(null, GoText) + 8 * S : 0) + 8 * S + OptionsWidth;
-
-    void DrawActions()
+    List<Act> Acts()
     {
-        if (Fresh)
+        var acts = new List<Act>();
+        if (Fresh) acts.Add(new Act("goRun", GoText, ButtonKind.Primary, () => page = Page.Run));
+        acts.Add(new Act("calc", CalcText, Fresh ? ButtonKind.Secondary : ButtonKind.Primary, () => Calculate(), cfg.Entries.Count == 0 || calculating || runner.Running,
+            runner.Running ? T("Wait for the current run to finish.", "Espere a execução atual terminar.") : null));
+        return acts;
+    }
+
+    void DrawInfo()
+    {
+        var p = runner.Running ? runner.Plan : plan;
+        if (p == null || p.Batches.Count == 0 || PlanStale)
         {
-            if (Widgets.Button("goRun", null, GoText, ButtonKind.Primary)) page = Page.Run;
-            ImGui.SameLine(0, 8 * S);
+            var count = cfg.Entries.Count;
+            Widgets.FontText(Plugin.Fonts.Title, count == 0 ? T("Choose what to craft", "Escolha o que craftar") : PlanStale ? T("The list changed", "A lista mudou")
+                : T($"{count} product(s)", count == 1 ? "1 produto" : $"{count} produtos"), Theme.Text);
+            Wrap(T("Splits the crafts into steps that fit your inventory.", "Divide os crafts em etapas que cabem no seu inventário."), Theme.TextDim);
+            return;
         }
-        if (Widgets.Button("calc", null, CalcText, Fresh ? ButtonKind.Secondary : ButtonKind.Primary, 0,
-                runner.Running ? T("Wait for the current run to finish.", "Espere a execução atual terminar.") : null, cfg.Entries.Count == 0 || calculating || runner.Running))
-            Calculate();
-        ImGui.SameLine(0, 8 * S);
-        OptionsButton("craftOpt", () =>
-        {
-            Title(T("What I already have", "O que já tenho"));
-            using (ImRaii.Disabled(runner.Running)) StockToggles("list");
-            Gap(4);
-            Title(T("Crafting", "Craft"));
-            QuickSynthToggle("optQs");
-        }, 380);
+        Widgets.FontText(Plugin.Fonts.Huge, Fmt(p.Batches.Sum(b => (long)b.TotalCrafts)), Theme.Text);
+        Widgets.Dim("crafts");
+        Gap(4);
+        Facts((47, p.Batches.Count.ToString(), T("steps", "etapas")), (32, p.Missing.Count.ToString(), T("materials missing", "materiais em falta")));
+    }
+
+    void DrawOptions()
+    {
+        Title(T("What I already have", "O que já tenho"));
+        using (ImRaii.Disabled(runner.Running)) StockToggles("list");
+        Gap(4);
+        Title(T("Crafting", "Craft"));
+        QuickSynthToggle("optQs");
     }
 
     bool PlanStale => plan != null && !adopted && planSig != PlanInputsSig() && !runner.Running;
@@ -362,7 +377,8 @@ public class CrafterView
     void DrawPlan()
     {
         var p = runner.Running ? runner.Plan : plan;
-        if (p == null || p.Batches.Count == 0) return;
+        if (p == null) { DrawNeeds?.Invoke(cfg.Entries, EntriesSig()); return; }
+        if (p.Batches.Count == 0) return;
         if (p.Error != null) { Notice(p.Error, Theme.Danger); Gap(6); }
 
         var blocks = new List<(float, Action)>();
@@ -506,8 +522,8 @@ public class CrafterView
             if (!running)
             {
                 var canStart = p != null && p.Batches.Count > 0 && (runner.DryRun || ArtisanIpc.Available) && !PlanStale;
-                if (Widgets.Button("start", null, runner.DryRun ? T("Start simulation", "Iniciar simulação") : T("Start", "Iniciar"), ButtonKind.Primary, 180 * S,
-                        canStart ? null : PlanStale ? T("The list changed: recalculate the steps.", "A lista mudou: recalcule as etapas.") : T("Calculate the steps and load Artisan.", "Calcule as etapas e carregue o Artisan."), !canStart))
+                if (Widgets.Button("start", null, runner.DryRun ? T("Start simulation", "Iniciar simulação") : T("Start", "Iniciar"), ButtonKind.Primary, MathF.Min(320 * S, Avail),
+                        canStart ? null : PlanStale ? T("The list changed: recalculate the steps.", "A lista mudou: recalcule as etapas.") : T("Calculate the steps and load Artisan.", "Calcule as etapas e carregue o Artisan."), !canStart, null, 52 * S))
                 {
                     runner.Start(startFrom);
                 }
@@ -607,20 +623,13 @@ public class CrafterView
 
         Section("##about", () =>
         {
-            Heading(T("Commands and dependencies", "Comandos e dependências"));
+            Heading(T("Commands", "Comandos"));
             foreach (var (cmd, what) in new[] { ("/aassist", T("opens or closes this window", "abre ou fecha esta janela")), ("/aassist pause", T("pauses or resumes", "pausa ou continua")),
                                                 ("/aassist stop", T("stops the run", "para a execução")), ("/aassist dry", T("toggles simulation", "liga/desliga a simulação")) })
             {
                 ImGui.TextUnformatted(cmd);
                 if (Avail >= 150 * S + ImGui.CalcTextSize(what).X) { ImGui.SameLine(150 * S); Widgets.Muted(what); }
                 else { ImGui.Indent(12 * S); Widgets.Muted(what); ImGui.Unindent(12 * S); }
-            }
-            ImGui.Dummy(new Vector2(0, 4 * S));
-            foreach (var (name, internalName, need, required) in new[] { ("Artisan", "Artisan", T("required: does the crafts", "obrigatório: faz os crafts"), true), ("Lifestream", "Lifestream", T("optional: go to the bell", "opcional: ir ao sino"), false) })
-            {
-                var ok = Game.PluginLoaded(internalName);
-                Widgets.Pill(ok ? T("loaded", "carregado") : T("missing", "ausente"), ok ? Theme.Success : (required ? Theme.Danger : Theme.TextMute));
-                ImGui.SameLine(0, 8 * S); ImGui.TextUnformatted(name); ImGui.SameLine(); Widgets.Muted(need);
             }
             ImGui.Dummy(new Vector2(0, 2 * S));
             Wrap(T("In Artisan, set up the solver, food/potion and repair: Crafting Assistant only says what to craft and how many.", "No Artisan, deixe configurados o solver, comida/poção e reparo: o Crafting Assistant só diz o que craftar e quanto."), Theme.TextMute);

@@ -19,14 +19,13 @@ internal static class Kit
         : $"{Math.Max(0, t.Seconds)} s";
 
     // ===================== página =====================
-    const float MaxWidth = 1240;   // em telas muito largas o conteúdo fica centralizado
+    static float PagePad(float width) => (width < 560 * S ? 14 : 28) * S;
 
     /// <summary>Área rolável com margens. É o fundo de todas as telas.</summary>
     public static void Page(string id, Action body, Vector2? size = null)
     {
         var avail = size ?? ImGui.GetContentRegionAvail();
-        var pad = avail.X < 560 * S ? 14 * S : MathF.Max(24 * S, (avail.X - MaxWidth * S) / 2);
-        Padded(id, avail, new Vector2(pad, 18 * S), Vector4.Zero, body);
+        Padded(id, avail, new Vector2(PagePad(avail.X), 18 * S), Vector4.Zero, body);
     }
 
     static void Padded(string id, Vector2 size, Vector2 pad, Vector4 bg, Action body, ImGuiWindowFlags flags = ImGuiWindowFlags.None)
@@ -42,56 +41,106 @@ internal static class Kit
     }
 
     // ===================== capa =====================
-    /// <summary>
-    /// Topo de cada aba, sobre a pintura: título, uma linha de situação, as telas da aba e, à direita, as ações.
-    /// Em pouca largura as ações descem para a linha de baixo.
-    /// </summary>
-    public static bool Cover(string id, string title, string sub, IReadOnlyList<(FontAwesomeIcon Icon, string Label, string? Badge, Vector4 BadgeColor)> tabs, ref int selected,
-                             float actionsWidth = 0, Action? actions = null)
+    /// <summary>Topo de cada aba, sobre a pintura: título, uma linha de situação e as telas da aba.</summary>
+    public static bool Cover(string id, string title, string sub, IReadOnlyList<(FontAwesomeIcon Icon, string Label, string? Badge, Vector4 BadgeColor)> tabs, ref int selected)
     {
         var dl = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();
-        var w = Avail;
-        var small = w < 560 * S;
-        var pad = small ? 14 * S : 28 * S;
-        var inner = w - pad * 2;
-        var y = (small ? 10 : 18) * S;
-        var font = small ? Plugin.Fonts.Title : Plugin.Fonts.Hero;
-        var beside = actions != null && actionsWidth < inner * 0.6f;
-        var room = inner - (beside ? actionsWidth + 20 * S : 0);
-        float titleH;
-        using (font.Push())
+        var pad = PagePad(Avail);
+        var small = Avail < 560 * S;
+        var inner = Avail - pad * 2;
+        var y = (small ? 12 : 20) * S;
+        using ((small ? Plugin.Fonts.Title : Plugin.Fonts.Hero).Push())
         {
-            titleH = ImGui.GetTextLineHeight();
-            Art.ShadowText(dl, start + new Vector2(pad, y), Theme.Text, Widgets.Ellipsize(title, room));
+            Art.ShadowText(dl, start + new Vector2(pad, y), Theme.Text, Widgets.Ellipsize(title, inner));
+            y += ImGui.GetTextLineHeight() + 3 * S;
         }
-        if (beside)
-        {
-            ImGui.SetCursorScreenPos(start + new Vector2(w - pad - actionsWidth, y + MathF.Max(0, (titleH - ImGui.GetFrameHeight()) / 2)));
-            ImGui.BeginGroup(); actions!(); ImGui.EndGroup();
-        }
-        y += titleH + 3 * S;
         if (sub != "")
         {
-            Art.ShadowText(dl, start + new Vector2(pad + (small ? 0 : 2 * S), y), Theme.Text.Alpha(0.82f), Widgets.Ellipsize(sub, room));
+            Art.ShadowText(dl, start + new Vector2(pad + (small ? 0 : 2 * S), y), Theme.Text.Alpha(0.82f), Widgets.Ellipsize(sub, inner));
             y += ImGui.GetTextLineHeight();
         }
-        y += (small ? 8 : 14) * S;
-        if (actions != null && !beside)
-        {
-            ImGui.SetCursorScreenPos(start + new Vector2(pad, y));
-            ImGui.BeginGroup(); actions(); ImGui.EndGroup();
-            y += ImGui.GetItemRectSize().Y + 8 * S;
-        }
+        y += (small ? 10 : 16) * S;
         var changed = false;
         if (tabs.Count > 0)
         {
             ImGui.SetCursorScreenPos(start + new Vector2(pad, y));
             changed = Widgets.Segmented(id, tabs, ref selected, inner);
-            y += 32 * S;
+            y += Widgets.SegmentedHeight + 10 * S;
         }
-        ImGui.SetCursorScreenPos(start + new Vector2(0, MathF.Round(y + 4 * S)));
+        ImGui.SetCursorScreenPos(start + new Vector2(0, MathF.Round(y)));
         return changed;
+    }
+
+    // ===================== mesa: conteúdo + ações =====================
+    /// <summary>Uma ação da tela. A primeira da lista é a principal.</summary>
+    public readonly record struct Act(string Id, string Label, ButtonKind Kind, Action Do, bool Disabled = false, string? Tip = null);
+
+    /// <summary>Há largura para o painel de ações ao lado do conteúdo?</summary>
+    public static bool DeskWide => Avail >= 840 * S;
+
+    static readonly Dictionary<string, float> SideHeights = new();
+
+    /// <summary>
+    /// Conteúdo rolável com as ações sempre à mão: num painel ao lado (resumo, botões grandes e opções abertas)
+    /// ou, em janela estreita, numa barra embaixo com as opções num botão.
+    /// </summary>
+    public static void Desk(string id, Action main, IReadOnlyList<Act> acts, Action? info = null, Action? options = null)
+    {
+        var area = ImGui.GetContentRegionAvail();
+        var start = ImGui.GetCursorScreenPos();
+        if (DeskWide)
+        {
+            var side = MathF.Round(Math.Clamp(area.X * 0.27f, 300 * S, 400 * S));
+            var pad = PagePad(area.X);
+            Padded(id, new Vector2(area.X - side - pad, area.Y), new Vector2(pad, 18 * S), Vector4.Zero, main);
+            var room = area.Y - 18 * S - 16 * S;
+            var h = MathF.Min(room, SideHeights.GetValueOrDefault(id, room));
+            ImGui.SetCursorScreenPos(start + new Vector2(area.X - side - pad, 18 * S));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(20, 20) * S);
+            ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10 * S);
+            ImGui.PushStyleColor(ImGuiCol.ChildBg, Theme.Surface.Alpha(0.97f));
+            var visible = ImGui.BeginChild(id + "side", new Vector2(side, h), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
+            ImGui.PopStyleColor();
+            ImGui.PopStyleVar(2);
+            if (visible)
+            {
+                if (info != null) { info(); Gap(6); }
+                for (var i = 0; i < acts.Count; i++) Press(acts[i], new Vector2(Avail, (i == 0 ? 56 : 44) * S));
+                if (options != null) { Gap(8); options(); }
+                SideHeights[id] = MathF.Ceiling(ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y + 20 * S);
+            }
+            ImGui.EndChild();
+            return;
+        }
+
+        if (acts.Count == 0 && options == null) { Page(id, main); return; }
+        var bar = MathF.Round(68 * S);
+        Page(id, main, new Vector2(area.X, area.Y - bar));
+        var dl = ImGui.GetWindowDrawList();
+        var p = start + new Vector2(0, area.Y - bar);
+        dl.AddRectFilled(p, start + area, Theme.Raised.U32());
+        dl.AddLine(p, p + new Vector2(area.X, 0), Theme.Line.U32());
+        var gap = 8 * S;
+        var edge = 14 * S;
+        var bh = 48 * S;
+        var ow = options != null ? OptionsWidth : 0;
+        var w = area.X - edge * 2 - (options != null ? ow + gap : 0);
+        ImGui.SetCursorScreenPos(p + new Vector2(edge, (bar - bh) / 2));
+        for (var i = 0; i < acts.Count; i++)
+        {
+            // os outros ficam do tamanho do texto; o principal leva o resto
+            var others = acts.Skip(1).Sum(a => MathF.Min(w * 0.45f, Widgets.ButtonWidth(null, a.Label)) + gap);
+            Press(acts[i], new Vector2(i == 0 ? w - others : MathF.Min(w * 0.45f, Widgets.ButtonWidth(null, acts[i].Label)), bh));
+            ImGui.SameLine(0, gap);
+        }
+        if (options != null) OptionsButton(id + "opt", options, bh);
+        else ImGui.NewLine();
+    }
+
+    static void Press(Act a, Vector2 size)
+    {
+        if (Widgets.Button(a.Id, null, a.Label, a.Kind, size.X, a.Tip, a.Disabled, null, size.Y)) a.Do();
     }
 
     // ===================== painéis =====================
@@ -104,7 +153,8 @@ internal static class Kit
     public static void Panels(string id, float stackBelow, params (float Weight, Action Body)[] items)
     {
         var gap = 12 * S;
-        var avail = Avail;
+        var avail = sectionWidth ?? Avail;
+        sectionWidth = null;   // vale só para este quadro, não para o que há dentro dele
         var stack = avail < stackBelow * S;
         var total = items.Sum(i => i.Weight);
         var start = ImGui.GetCursorScreenPos();
@@ -172,12 +222,12 @@ internal static class Kit
         Gap(2);
     }
 
-    /// <summary>Botão que abre uma janelinha com as opções da tela.</summary>
-    public static void OptionsButton(string id, Action body, float width = 320, ButtonKind kind = ButtonKind.Secondary)
+    /// <summary>Botão que abre uma janelinha com as opções da tela, para cima (ele fica na barra de baixo).</summary>
+    public static void OptionsButton(string id, Action body, float height)
     {
-        if (Widgets.Button(id, null, T("Options", "Opções"), kind)) ImGui.OpenPopup("##" + id + "pop");
-        ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + 4 * S), ImGuiCond.Appearing, new Vector2(1, 0));
-        ImGui.SetNextWindowSize(new Vector2(width * S, 0));
+        if (Widgets.Button(id, null, T("Options", "Opções"), height: height)) ImGui.OpenPopup("##" + id + "pop");
+        ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMin().Y - 6 * S), ImGuiCond.Appearing, new Vector2(1, 1));
+        ImGui.SetNextWindowSize(new Vector2(340 * S, 0));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16, 14) * S);
         if (ImGui.BeginPopup("##" + id + "pop")) { body(); ImGui.EndPopup(); }
         ImGui.PopStyleVar();
@@ -196,12 +246,14 @@ internal static class Kit
     }
 
     /// <summary>Números com o ícone do jogo ao lado, em linha (ou em coluna, se não couber).</summary>
-    public static void Facts(params (uint Icon, string Value, string Label)[] items)
+    public static void Facts(params (uint Icon, string Value, string Label)[] items) => Facts(164, items);
+
+    public static void Facts(float minWidth, params (uint Icon, string Value, string Label)[] items)
     {
         var dl = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();
         var w = Avail;
-        var cols = Math.Clamp((int)(w / (138 * S)), 1, items.Length);
+        var cols = Math.Clamp((int)(w / (minWidth * S)), 1, items.Length);
         var cw = w / cols;
         var icon = 34 * S;
         var vh = Widgets.FontTextSize(Plugin.Fonts.Display, "0").Y;
@@ -210,7 +262,7 @@ internal static class Kit
         {
             var p = start + new Vector2(cw * (i % cols), (h + 8 * S) * (i / cols));
             Widgets.DrawGameIcon(dl, items[i].Icon, p + new Vector2(0, (h - icon) / 2), icon, 7, 0.999f);
-            var room = cw - icon - 16 * S;
+            var room = cw - icon - 12 * S;
             using (Plugin.Fonts.Display.Push()) dl.AddText(p + new Vector2(icon + 10 * S, 0), Theme.Text.U32(), Widgets.Ellipsize(items[i].Value, room));
             dl.AddText(p + new Vector2(icon + 10 * S, vh - 1 * S), Theme.TextDim.U32(), Widgets.Ellipsize(items[i].Label, room));
         }
@@ -239,6 +291,41 @@ internal static class Kit
         return forget;
     }
 
+    /// <summary>Itens com ícone, nome e quantidade em colunas que preenchem a largura. Retorna o clicado, ou -1.</summary>
+    public static int ItemGrid(string id, IReadOnlyList<Tile> items, float cell = 200)
+    {
+        if (items.Count == 0) return -1;
+        var gap = 8 * S;
+        var avail = Avail;
+        var cols = Math.Max(1, (int)((avail + gap) / (cell * S + gap)));
+        // poucos itens: as colunas crescem para ocupar a linha
+        cols = Math.Clamp(items.Count, Math.Min(cols, Math.Max(1, (int)(avail / (380 * S)))), cols);
+        var w = (avail - gap * (cols - 1)) / cols;
+        var h = 60 * S;
+        var line = ImGui.GetTextLineHeight();
+        var start = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        var clicked = -1;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var it = items[i];
+            var p = start + new Vector2(i % cols * (w + gap), i / cols * (h + gap));
+            ImGui.SetCursorScreenPos(p);
+            if (ImGui.InvisibleButton($"##{id}{i}", new Vector2(w, h))) clicked = i;
+            var hovered = ImGui.IsItemHovered();
+            dl.AddRectFilled(p, p + new Vector2(w, h), (hovered ? Theme.Surface3 : Theme.Surface2).U32(), 6 * S);
+            Art.DrawTile(dl, p + new Vector2(6, 6) * S, 48 * S, it with { Qty = "" }, hovered);
+            var room = w - 72 * S;
+            var name = Widgets.Ellipsize(it.Name, room);
+            dl.AddText(p + new Vector2(64 * S, h / 2 - line), (it.Done ? Theme.TextDim : Theme.Text).U32(), name);
+            dl.AddText(p + new Vector2(64 * S, h / 2 + 1 * S), (it.Done ? Theme.Success : Theme.TextMute).U32(), Widgets.Ellipsize(it.Qty, room));
+            if (hovered && (name != it.Name || it.Tip != "")) Art.ItemTip(it.Icon, it.Name, it.Tip);
+        }
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(avail, (items.Count + cols - 1) / cols * (h + gap) - gap));
+        return clicked;
+    }
+
     // ===================== prateleira =====================
     /// <summary>Um produto da prateleira.</summary>
     public readonly record struct Product(uint Icon, string Name, string Sub, int Qty, Vector4? Color = null, bool Done = false, float? Progress = null);
@@ -246,14 +333,15 @@ internal static class Kit
     /// <summary>Produtos como cartões com ícone grande e quantidade; o último cartão adiciona mais um.</summary>
     public static void Shelf(string id, IReadOnlyList<Product> items, int max, Action<int, int> setQty, Action<int> remove, Action add, string addLabel, Action<int>? hover = null, Action? popups = null)
     {
-        var gap = 10 * S;
+        var gap = 12 * S;
         var avail = Avail;
-        var cols = Math.Max(1, (int)((avail + gap) / (148 * S + gap)));
-        var cw = MathF.Min(176 * S, (avail - gap * (cols - 1)) / cols);
-        cols = Math.Max(1, (int)((avail + gap + 1) / (cw + gap)));
+        var cols = Math.Max(1, (int)((avail + gap) / (168 * S + gap)));
+        // tudo numa linha só: os cartões crescem para ocupar a largura
+        cols = Math.Min(cols, items.Count + 1);
+        var cw = MathF.Min(280 * S, (avail - gap * (cols - 1)) / cols);
         var line = ImGui.GetTextLineHeight();
         var frame = ImGui.GetFrameHeight();
-        var icon = 64 * S;
+        var icon = Math.Clamp(cw * 0.44f, 80 * S, 116 * S);
         var h = 14 * S + icon + 8 * S + line * 3 + 8 * S + frame + 12 * S;
         var start = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
@@ -292,7 +380,7 @@ internal static class Kit
             var sub = Widgets.Ellipsize(it.Sub, cw - 12 * S);
             dl.AddText(new Vector2(p.X + (cw - ImGui.CalcTextSize(sub).X) / 2, y + line * Math.Min(2, names.Count) + 2 * S), (it.Done ? Theme.Success : Theme.TextMute).U32(), sub);
 
-            var step = MathF.Min(cw - 24 * S, 120 * S);
+            var step = MathF.Min(cw - 24 * S, 152 * S);
             ImGui.SetCursorScreenPos(new Vector2(p.X + (cw - step) / 2, q.Y - 12 * S - frame));
             var qty = it.Qty;
             if (Widgets.Stepper("q", ref qty, 1, max, step)) setQty(i, qty);
@@ -307,8 +395,37 @@ internal static class Kit
     }
 
     // ===================== seções =====================
+    static string sectionGroup = "";   // cada grupo tem os seus nomes: duas telas podem ter uma seção "limites"
+    static float? sectionWidth;
+    static (Vector2 Start, float Width, float Gap, float[] Y)? columns;
+
+    /// <summary>Seções em duas colunas quando há largura; cada uma vai para a coluna mais curta.</summary>
+    public static void Columns(string id, Action body)
+    {
+        sectionGroup = id;
+        var avail = Avail;
+        if (avail < 900 * S) { body(); return; }
+        var gap = 14 * S;
+        var start = ImGui.GetCursorScreenPos();
+        var ys = new float[2];
+        columns = (start, (avail - gap) / 2, gap, ys);
+        body();
+        columns = null;
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(avail, ys.Max()));
+    }
+
     /// <summary>Bloco de opções das Configurações.</summary>
-    public static void Section(string id, Action body) => Panel(id, body);
+    public static void Section(string id, Action body)
+    {
+        id += sectionGroup;
+        if (columns is not { } c) { Panel(id, body); return; }
+        var i = c.Y[1] < c.Y[0] ? 1 : 0;
+        ImGui.SetCursorScreenPos(c.Start + new Vector2(i * (c.Width + c.Gap), c.Y[i]));
+        sectionWidth = c.Width;
+        Panel(id, body);
+        c.Y[i] = ImGui.GetCursorScreenPos().Y - c.Start.Y;
+    }
 
     public static void Heading(string title, string? sub = null)
     {

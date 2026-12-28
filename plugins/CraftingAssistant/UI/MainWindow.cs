@@ -43,9 +43,11 @@ public sealed class MainWindow : Window
         this.gilView = gilView;
         gilView.OpenTab = t => tab = t;
         this.planner = planner; this.buyer = buyer; this.buyerView = buyerView; this.runner = runner; this.crafterView = crafterView;
+        buyerView.PlannerMissing = planner.View.MissingNow;
+        crafterView.DrawNeeds = (items, sig) => planner.View.DrawNeeds(items.Select(e => new Planning.CraftListEntry { ItemId = e.ItemId, Quantity = e.Quantity, Kind = (Planning.EntryKind)(int)e.Kind }), sig);
         runBar = new RunBar(flow, buyer, runner);
         settings = new SettingsPage(planner.View, buyerView, crafterView);
-        Size = new Vector2(1100, 780);
+        Size = new Vector2(1280, 820);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(440, 440), MaximumSize = new Vector2(float.MaxValue, float.MaxValue) };
     }
@@ -77,8 +79,8 @@ public sealed class MainWindow : Window
         using var style = Plugin.PushContent();
         var origin = ImGui.GetCursorScreenPos();
         var whole = ImGui.GetContentRegionAvail();
-        var narrow = whole.X < 780 * S;
-        var dock = MathF.Round((narrow ? 88 : 152) * S);
+        var narrow = whole.X < 860 * S;
+        var dock = MathF.Round((narrow ? 92 : 212) * S);
         DrawDock(origin, new Vector2(dock, whole.Y), narrow);
 
         // cada aba fica no seu próprio quadro: rolagem e IDs não se misturam
@@ -124,16 +126,16 @@ public sealed class MainWindow : Window
             (Tab.Gil, "Gil Making", false),
             (Tab.Settings, T("Settings", "Ajustes"), false),
         };
-        var pad = 8 * S;
-        var icon = 28 * S;
+        var pad = (narrow ? 6 : 12) * S;
+        var icon = (narrow ? 30 : 34) * S;
         var line = ImGui.GetTextLineHeight();
         // janela baixa: aperta as linhas
-        var step = MathF.Min((narrow ? icon + line + 20 * S : 46 * S), (size.Y - pad * 2) / items.Length);
+        var step = MathF.Min((narrow ? icon + line + 24 * S : 64 * S), (size.Y - pad * 2) / items.Length);
         for (var i = 0; i < items.Length; i++)
         {
             var (t, label, running) = items[i];
             var p = start + new Vector2(pad, i == items.Length - 1 ? size.Y - step - pad : pad + step * i);
-            var q = p + new Vector2(size.X - pad * 2, step - 4 * S);
+            var q = p + new Vector2(size.X - pad * 2, step - 6 * S);
             ImGui.SetCursorScreenPos(p);
             if (ImGui.InvisibleButton($"##main{t}", new Vector2(q.X - p.X, step))) tab = t;
             var hovered = ImGui.IsItemHovered();
@@ -141,10 +143,14 @@ public sealed class MainWindow : Window
             var bg = active ? Theme.Raised.Mix(Theme.Accent, 0.16f) : hovered ? Theme.Surface2 : Theme.Raised;
             if (active || hovered) dl.AddRectFilled(p, q, bg.U32(), 8 * S);
             var mid = (p + q) / 2;
-            var at = narrow ? new Vector2(mid.X - icon / 2, mid.Y - (icon + line + 3 * S) / 2) : new Vector2(p.X + 12 * S, mid.Y - icon / 2);
+            var at = narrow ? new Vector2(mid.X - icon / 2, mid.Y - (icon + line + 3 * S) / 2) : new Vector2(p.X + 16 * S, mid.Y - icon / 2);
             MenuIcons.Draw(dl, t, at, icon, active ? Theme.Accent : hovered ? Theme.Text : Theme.TextDim);
-            var name = narrow ? new Vector2(mid.X - ImGui.CalcTextSize(label).X / 2, at.Y + icon + 3 * S) : new Vector2(at.X + icon + 12 * S, mid.Y - line / 2);
-            dl.AddText(name, (active || hovered ? Theme.Text : Theme.TextDim).U32(), label);
+            // ao lado do ícone o nome usa a letra maior
+            using (narrow ? null : Plugin.Fonts.Section.Push())
+            {
+                var name = narrow ? new Vector2(mid.X - ImGui.CalcTextSize(label).X / 2, at.Y + icon + 3 * S) : new Vector2(at.X + icon + 14 * S, mid.Y - ImGui.GetTextLineHeight() / 2);
+                dl.AddText(name, (active || hovered ? Theme.Text : Theme.TextDim).U32(), label);
+            }
             if (!running) continue;
             var c = narrow ? at + new Vector2(icon + 2 * S, 0) : new Vector2(q.X - 12 * S, mid.Y);
             dl.AddCircleFilled(c, 6 * S, bg.U32());

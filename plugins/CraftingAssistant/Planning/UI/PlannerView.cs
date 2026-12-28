@@ -95,16 +95,17 @@ public sealed class PlannerView
         };
         var pct = Completion(res);
         var sub = list.Entries.Count == 0 ? Loc.T("Lista vazia") : pct >= 0.999f ? Loc.Pick("Tudo em mãos.", "Everything in hand.") : Loc.Pick($"{pct * 100:0}% dos materiais em mãos", $"{pct * 100:0}% of the materials in hand");
-        if (Cover("tabs", Loc.ListName(list.Name), sub, tabs, ref tab, ActionsWidth(), () => DrawActions(list, res)))
+        if (Cover("tabs", Loc.ListName(list.Name), sub, tabs, ref tab))
             filter = string.Empty;
 
-        Page($"##plan{tab}", () =>
+        var wide = DeskWide;
+        Desk($"##plan{tab}", () =>
         {
             if (editingName) DrawRename(list);
             switch ((Tab)tab)
             {
                 case Tab.Products:
-                    DrawProducts(list, res);
+                    DrawProducts(list, res, wide);
                     break;
                 case Tab.Materials:
                     DrawMaterialTab(res.Raw, RowMode.Material, true,
@@ -124,7 +125,7 @@ public sealed class PlannerView
                     DrawSourcesList();
                     break;
             }
-        });
+        }, new[] { new Act("add", Loc.T("Adicionar itens"), ButtonKind.Primary, () => plugin.AddItemWindow.IsOpen = true) }, () => DrawInfo(res), () => DrawOptions(list, res, wide));
 
         DrawDeleteConfirm();
     }
@@ -138,7 +139,7 @@ public sealed class PlannerView
         var avail = Avail;
         var n = Config.Lists.Count + 1;
         var cols = Math.Max(1, (int)((avail + gap) / (190 * S + gap)));
-        var w = MathF.Min(230 * S, (avail - gap * (cols - 1)) / cols);
+        var w = cols == 1 ? avail : MathF.Min(260 * S, (avail - gap * (cols - 1)) / cols);
         cols = Math.Max(1, (int)((avail + gap + 1) / (w + gap)));
         var line = ImGui.GetTextLineHeight();
         var icon = 34 * S;
@@ -170,7 +171,7 @@ public sealed class PlannerView
                 Config.Save();
             }
             if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup($"##navctx{i}");
-            dl.AddRectFilled(p, q, (hovered ? Theme.Surface2 : Theme.Surface).Alpha(0.96f).U32(), 8 * S);
+            dl.AddRectFilled(p, q, (hovered ? Theme.Surface3 : Theme.Surface2).Alpha(0.96f).U32(), 8 * S);
             if (selected) dl.AddRect(p, q, Theme.Accent.U32(), 8 * S, ImDrawFlags.None, 2 * S);
             var fit = Math.Max(1, (int)((w - 24 * S + 5 * S) / (icon + 5 * S)));
             var shown = list.Entries.Count > fit ? fit - 1 : list.Entries.Count;
@@ -212,34 +213,40 @@ public sealed class PlannerView
 
     private void DrawStats(CalcResult res)
     {
-        var pct = Completion(res);
         var kinds = res.Raw.Count(l => !l.Done);
         var crafts = res.Intermediates.Where(l => l.ToCraft > 0).ToList();
         var syntheses = crafts.Sum(l => l.ToCraft / Math.Max(1, plugin.GameData.ProduceYield(l.ItemId)));
         var crystals = res.Crystals.Count(l => !l.Done);
-        Panel("##sum", () =>
-        {
-            Widgets.Progress(pct, pct >= 0.999f ? Theme.Success : Theme.Accent, -1, 8);
-            Gap(4);
-            Facts((32, res.Raw.Sum(l => l.Missing).ToString("N0"), kinds == 0 ? Loc.T("nada faltando") : Loc.Pick($"materiais faltando, {kinds} tipo(s)", $"materials missing, {kinds} type(s)")),
-                (112, res.Crystals.Sum(l => l.Missing).ToString("N0"), crystals == 0 ? Loc.T("nada faltando") : Loc.Pick($"cristais faltando, {crystals} tipo(s)", $"crystals missing, {crystals} type(s)")),
+        Facts((32, res.Raw.Sum(l => l.Missing).ToString("N0"), kinds == 0 ? Loc.T("nada faltando") : Loc.Pick("materiais faltando", "materials missing")),
+                (112, res.Crystals.Sum(l => l.Missing).ToString("N0"), crystals == 0 ? Loc.T("nada faltando") : Loc.Pick("cristais faltando", "crystals missing")),
                 (95, syntheses.ToString("N0"), Loc.Pick("crafts intermediários", "intermediate crafts")));
-        });
     }
 
-    // ===================== Ações da capa =====================
+    // ===================== Painel de ações =====================
 
-    private static float ActionsWidth() => ImGui.GetFrameHeight() + Widgets.ButtonWidth(FontAwesomeIcon.Clipboard, Loc.T("Copiar"), FontAwesomeIcon.CaretDown) + Widgets.ButtonWidth(null, Loc.T("Adicionar itens")) + 16 * S;
-
-    private void DrawActions(CraftList list, CalcResult res)
+    private void DrawInfo(CalcResult res)
     {
-        if (Widgets.Button("listMenu", FontAwesomeIcon.EllipsisH, null, ButtonKind.Secondary, ImGui.GetFrameHeight(), Loc.Pick("Renomear, duplicar ou apagar", "Rename, duplicate or delete"))) ImGui.OpenPopup("##listctx");
-        DrawListContextMenu("##listctx", list);
-        ImGui.SameLine(0, 8 * S);
-        DrawCopyButton(res, Loc.T("Copiar"), Widgets.ButtonWidth(FontAwesomeIcon.Clipboard, Loc.T("Copiar"), FontAwesomeIcon.CaretDown));
-        ImGui.SameLine(0, 8 * S);
-        if (Widgets.Button("add", null, Loc.T("Adicionar itens"), ButtonKind.Primary))
-            plugin.AddItemWindow.IsOpen = true;
+        var pct = Completion(res);
+        Widgets.FontText(Plugin.Fonts.Huge, $"{pct * 100:0}%", pct >= 0.999f ? Theme.Success : Theme.Text);
+        Widgets.Dim(Loc.Pick("dos materiais em mãos", "of the materials in hand"));
+        Widgets.Progress(pct, pct >= 0.999f ? Theme.Success : Theme.Accent, -1, 8);
+        Gap(4);
+        DrawStats(res);
+    }
+
+    private void DrawOptions(CraftList list, CalcResult res, bool wide)
+    {
+        DrawCopyButton(res, Loc.T("Copiar"), Avail);
+        var third = (Avail - 12 * S) / 3;
+        if (Widgets.Button("optRen", null, Loc.T("Renomear"), ButtonKind.Secondary, third)) StartRename();
+        ImGui.SameLine(0, 6 * S);
+        if (Widgets.Button("optDup", null, Loc.T("Duplicar"), ButtonKind.Secondary, third)) DuplicateList(list);
+        ImGui.SameLine(0, 6 * S);
+        if (Widgets.Button("optDel", null, Loc.Pick("Apagar", "Delete"), ButtonKind.Secondary, third)) pendingDelete = list;
+        if (!wide) return;
+        Gap(8);
+        Title(Loc.T("Listas"));
+        DrawListCards();
     }
 
     private void DrawRename(CraftList list)
@@ -260,7 +267,7 @@ public sealed class PlannerView
 
     // ===================== Abas =====================
 
-    private void DrawProducts(CraftList list, CalcResult res)
+    private void DrawProducts(CraftList list, CalcResult res, bool wide)
     {
         var data = plugin.GameData;
         CraftListEntry? remove = null;
@@ -287,10 +294,64 @@ public sealed class PlannerView
             list.Entries.Remove(remove);
             MarkChanged();
         }
-        if (list.Entries.Count > 0) { Gap(8); DrawStats(res); }
+        if (wide) { Gap(8); DrawNeeds(list); return; }   // o resumo e as listas ficam no painel ao lado
+        if (list.Entries.Count > 0) { Gap(8); Panel("##sum", () => DrawStats(res)); }
         Gap(8);
         Title(Loc.T("Listas"));
         DrawListCards();
+    }
+
+    /// <summary>Materiais e cristais que faltam na lista aberta (para a aba Comprar).</summary>
+    public (string Name, List<(uint Id, string Name, uint Icon, long Missing)> Items) MissingNow()
+    {
+        var res = GetResult(CurrentList);
+        return (Loc.ListName(CurrentList.Name), res.Raw.Concat(res.Crystals).Where(l => l.Missing > 0)
+            .Select(l => (l.ItemId, plugin.GameData.ItemName(l.ItemId), (uint)plugin.GameData.ItemIcon(l.ItemId), l.Missing)).ToList());
+    }
+
+    /// <summary>Intermediários de uma lista, com a quantidade usada.</summary>
+    public IEnumerable<(uint Id, long Required)> IntermediatesOf(CraftList list) => GetResult(list).Intermediates.Select(l => (l.ItemId, l.Required));
+
+    /// <summary>O que uma lista usa, por tipo: materiais, cristais e intermediários. Também aparece em Fazer tudo e Craftar antes do cálculo.</summary>
+    public void DrawNeeds(CraftList list)
+    {
+        if (list.Entries.Count == 0) return;
+        var res = GetResult(list);
+        void Block(string id, string title, List<MaterialLine> lines, bool craft)
+        {
+            if (lines.Count == 0) return;
+            var done = lines.Count(l => craft ? l.ToCraft == 0 : l.Done);
+            Panel("##need" + id, () =>
+            {
+                Title($"{title}  {done}/{lines.Count}", Loc.Pick("Quantos você já tem completos, contando o que o plugin já leu do inventário e dos retainers.", "How many you already have complete, counting what the plugin has read from your inventory and retainers."));
+                ItemGrid(id, lines.OrderBy(l => craft ? l.ToCraft == 0 : l.Done).ThenByDescending(l => craft ? l.ToCraft : l.Missing).Select(l =>
+                {
+                    var ok = craft ? l.ToCraft == 0 : l.Done;
+                    var name = plugin.GameData.ItemName(l.ItemId);
+                    var text = ok ? Loc.T("Pronto") : craft ? Loc.Pick($"craftar {l.ToCraft:N0}", $"craft {l.ToCraft:N0}") : Loc.Pick($"faltam {l.Missing:N0}", $"{l.Missing:N0} missing");
+                    return new Tile(plugin.GameData.ItemIcon(l.ItemId), name, text, Loc.Pick($"Tenho {l.Have:N0} de {l.Required:N0}", $"Have {l.Have:N0} of {l.Required:N0}"), Done: ok);
+                }).ToList());
+            });
+        }
+        Block("raw", Loc.T("Materiais"), res.Raw, false);
+        Block("crys", Loc.T("Cristais"), res.Crystals, false);
+        Block("int", Loc.T("Intermediários"), res.Intermediates, true);
+    }
+
+    private readonly CraftList other = new();
+    private string otherSig = "";
+
+    /// <summary>O mesmo, para produtos que não estão numa lista daqui (os da aba Craftar).</summary>
+    public void DrawNeeds(IEnumerable<CraftListEntry> entries, string signature)
+    {
+        if (otherSig != signature)
+        {
+            otherSig = signature;
+            other.Entries.Clear();
+            other.Entries.AddRange(entries);
+            cache.Remove(other);
+        }
+        DrawNeeds(other);
     }
 
     private uint menuItem;
@@ -340,7 +401,7 @@ public sealed class PlannerView
     private void DrawTools(List<MaterialLine> lines, RowMode mode, bool allowGrouping, Action? extra)
     {
         Widgets.SearchBox("filter", ref filter, Loc.T("Filtrar por nome..."), MathF.Min(280 * S, Avail));
-        var toggleOffset = (ImGui.GetTextLineHeight() + 14 * S - MathF.Max(16 * S, ImGui.GetTextLineHeight())) / 2;
+        var toggleOffset = (ImGui.GetTextLineHeight() + 16 * S - MathF.Max(20 * S, ImGui.GetTextLineHeight()) - 4 * S) / 2;
 
         var hideLabel = mode == RowMode.Intermediate ? Loc.T("Esconder prontos") : Loc.T("Esconder completos");
         SameLineIf(ToggleWidth(hideLabel), 18 * S);
@@ -379,7 +440,11 @@ public sealed class PlannerView
     }
 
     /// <summary>Opções desta aba, mostradas na página de Configurações do plugin.</summary>
-    public void DrawSettings() => Section("##optCard", DrawOptionsCard);
+    public void DrawSettings()
+    {
+        Section("##optCard", DrawOptionsCard);
+        Section("##calcCard", DrawCalcCard);
+    }
 
     private void DrawOptionsCard()
     {
@@ -418,16 +483,6 @@ public sealed class PlannerView
         }
 
         ImGui.Dummy(new Vector2(0, 6 * S));
-        Widgets.FontText(Plugin.Fonts.Section, Loc.T("Cálculo"), Theme.Text);
-        v = Config.UseIntermediatesFromInventory;
-        if (Widgets.Toggle("optInter", Loc.T("Usar intermediários que já tenho"), ref v,
-                Loc.T("Se você já tem os lingotes, o plugin não pede o minério deles.")))
-        {
-            Config.UseIntermediatesFromInventory = v;
-            changed = true;
-        }
-
-        ImGui.Dummy(new Vector2(0, 6 * S));
         ImGui.PushTextWrapPos(0);
         ImGui.TextColored(Theme.TextMute,
             Loc.T("Retainers, saddlebag e baú da FC só são lidos quando você os abre no jogo. Abra cada retainer uma vez na bell; o conteúdo fica salvo entre sessões."));
@@ -435,6 +490,19 @@ public sealed class PlannerView
 
         if (changed)
         {
+            plugin.Inventory.NotifyConfigChanged();
+            MarkChanged();
+        }
+    }
+
+    private void DrawCalcCard()
+    {
+        Heading(Loc.T("Cálculo"));
+        var v = Config.UseIntermediatesFromInventory;
+        if (Widgets.Toggle("optInter", Loc.T("Usar intermediários que já tenho"), ref v,
+                Loc.T("Se você já tem os lingotes, o plugin não pede o minério deles.")))
+        {
+            Config.UseIntermediatesFromInventory = v;
             plugin.Inventory.NotifyConfigChanged();
             MarkChanged();
         }

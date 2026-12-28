@@ -18,7 +18,7 @@ internal sealed class RunBar
 
     bool Buying => buyer.State != Step.Idle;
     public bool Visible => flow.Running || Buying || runner.Running;
-    public static float Height => MathF.Round(50 * S);
+    public static float Height => MathF.Round(66 * S);
 
     /// <summary>Desenha a barra; retorna a aba a abrir quando o texto é clicado.</summary>
     public Tab? Draw()
@@ -44,15 +44,16 @@ internal sealed class RunBar
         var resume = paused || pausing;
         var pauseText = resume ? T("Resume", "Continuar") : T("Pause", "Pausar");
         var stopText = T("Stop", "Parar");
-        var pw = Widgets.ButtonWidth(null, pauseText);
-        var sw = Widgets.ButtonWidth(null, stopText);
-        var by = (h + 2 * S - ImGui.GetFrameHeight()) / 2;
+        var pw = MathF.Max(Widgets.ButtonWidth(null, pauseText), 110 * S);
+        var sw = MathF.Max(Widgets.ButtonWidth(null, stopText), 90 * S);
+        var bh = 44 * S;
+        var by = (h + 2 * S - bh) / 2;
         var x = w - 16 * S - pw - 8 * S - sw;
         ImGui.SetCursorScreenPos(pos + new Vector2(x, by));
         if (Widgets.Button("rbPause", null, pauseText, resume ? ButtonKind.Primary : ButtonKind.Secondary, pw,
-                resume ? T("Continues where it stopped.", "Continua de onde parou.") : T("Pauses at the next safe point.", "Pausa no próximo ponto seguro."))) Toggle(resume);
+                resume ? T("Continues where it stopped.", "Continua de onde parou.") : T("Pauses at the next safe point.", "Pausa no próximo ponto seguro."), height: bh)) Toggle(resume);
         ImGui.SetCursorScreenPos(pos + new Vector2(x + pw + 8 * S, by));
-        if (Widgets.Button("rbStop", null, stopText, ButtonKind.Danger, sw)) Stop();
+        if (Widgets.Button("rbStop", null, stopText, ButtonKind.Danger, sw, height: bh)) Stop();
 
         // o que está acontecendo
         var title = pausing ? T("Pausing", "Pausando") : paused ? T("Paused", "Pausado")

@@ -71,7 +71,7 @@ internal static class Widgets
 
     /// <summary>Botão. Com rótulo ele é só texto; o ícone aparece quando não há rótulo.</summary>
     public static bool Button(string id, FontAwesomeIcon? icon, string? label, ButtonKind kind = ButtonKind.Secondary,
-                              float width = 0, string? tooltip = null, bool disabled = false, FontAwesomeIcon? trailing = null)
+                              float width = 0, string? tooltip = null, bool disabled = false, FontAwesomeIcon? trailing = null, float height = 0)
     {
         var (bg, hover, active, fg) = kind switch
         {
@@ -88,7 +88,7 @@ internal static class Widgets
         }
 
         var hasLabel = !string.IsNullOrEmpty(label);
-        var h = ImGui.GetFrameHeight();
+        var h = height > 0 ? height : ImGui.GetFrameHeight();
         var w = width > 0 ? width : ButtonWidth(icon, label, trailing);
 
         ImGui.PushStyleColor(ImGuiCol.Button, bg);
@@ -103,6 +103,9 @@ internal static class Widgets
         var dl = ImGui.GetWindowDrawList();
         if (hasLabel)
         {
+            // botão alto: letra maior também, se couber
+            using var big = height > 40 * S && FontTextSize(Plugin.Fonts.Section, label!).X < w - 16 * S ? Plugin.Fonts.Section.Push() : null;
+            label = Ellipsize(label!, w - 8 * S);
             var size = ImGui.CalcTextSize(label);
             var trail = trailing is { } tr ? 7 * S + IconSize(tr).X : 0;
             var x = min.X + (w - size.X - trail) / 2;
@@ -164,15 +167,15 @@ internal static class Widgets
     /// <summary>Interruptor estilo iOS. Retorna true quando o valor muda.</summary>
     public static bool Toggle(string id, string label, ref bool value, string? description = null)
     {
-        var h = 16 * S;
-        var w = 28 * S;
+        var h = 20 * S;
+        var w = 36 * S;
         // rótulo encurtado (com "...") se não couber; o texto inteiro aparece na dica
         var full = label;
         label = Ellipsize(label, ImGui.GetContentRegionAvail().X - w - 10 * S);
         if (description == null && label != full) description = full;
         else if (label != full) description = full + "\n\n" + description;
         var labelSize = ImGui.CalcTextSize(label);
-        var rowH = MathF.Max(h, labelSize.Y);
+        var rowH = MathF.Max(h, labelSize.Y) + 4 * S;
         var pos = ImGui.GetCursorScreenPos();
         var total = new Vector2(w + 10 * S + labelSize.X, rowH);
 
@@ -324,18 +327,20 @@ internal static class Widgets
         return lines;
     }
 
+    public static float SegmentedHeight => 38 * S;
+
     /// <summary>Escolha entre telas ou filtros: só texto, com fundo na opção atual. Sem espaço, vira ícones com dica.</summary>
     public static bool Segmented(string id, IReadOnlyList<(FontAwesomeIcon Icon, string Label, string? Badge, Vector4 BadgeColor)> items, ref int selected, float width = 0)
     {
         var changed = false;
         var dl = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();
-        var h = 28 * S;
-        var gap = 2 * S;
-        var widths = items.Select(i => ImGui.CalcTextSize(i.Label).X + 24 * S + (i.Badge != null ? ImGui.CalcTextSize(i.Badge).X + 7 * S : 0)).ToArray();
+        var h = SegmentedHeight;
+        var gap = 3 * S;
+        var widths = items.Select(i => ImGui.CalcTextSize(i.Label).X + 34 * S + (i.Badge != null ? ImGui.CalcTextSize(i.Badge).X + 7 * S : 0)).ToArray();
         var iconOnly = widths.Sum() + gap * (items.Count - 1) > (width > 0 ? width : ImGui.GetContentRegionAvail().X);
-        if (iconOnly) Array.Fill(widths, 40 * S);
-        if (width > 0) dl.AddRectFilled(start - new Vector2(3 * S), start + new Vector2(widths.Sum() + gap * (items.Count - 1), h) + new Vector2(3 * S), Theme.Bg.Alpha(0.62f).U32(), 6 * S);
+        if (iconOnly) Array.Fill(widths, MathF.Min(56 * S, ((width > 0 ? width : ImGui.GetContentRegionAvail().X) - gap * (items.Count - 1)) / items.Count));
+        if (width > 0) dl.AddRectFilled(start - new Vector2(3 * S), start + new Vector2(widths.Sum() + gap * (items.Count - 1), h) + new Vector2(3 * S), Theme.Bg.Alpha(0.62f).U32(), 8 * S);
 
         var x = start.X;
         for (var i = 0; i < items.Count; i++)
@@ -347,7 +352,7 @@ internal static class Widgets
             if (ImGui.InvisibleButton($"##{id}{i}", max - min) && selected != i) { selected = i; changed = true; }
             var hovered = ImGui.IsItemHovered();
             var active = selected == i;
-            if (active || hovered) dl.AddRectFilled(min, max, (active ? Theme.Accent : Theme.Surface3).U32(), 4 * S);
+            if (active || hovered) dl.AddRectFilled(min, max, (active ? Theme.Accent : Theme.Surface3).U32(), 6 * S);
             var fg = active ? Theme.AccentText : hovered ? Theme.Text : Theme.TextDim;
             if (iconOnly)
             {
@@ -358,8 +363,8 @@ internal static class Widgets
             else
             {
                 var ty = min.Y + (h - ImGui.GetTextLineHeight()) / 2;
-                dl.AddText(new Vector2(min.X + 12 * S, ty), fg.U32(), label);
-                if (badge != null) dl.AddText(new Vector2(min.X + 19 * S + ImGui.CalcTextSize(label).X, ty), (active ? Theme.AccentText : badgeColor).U32(), badge);
+                dl.AddText(new Vector2(min.X + 17 * S, ty), fg.U32(), label);
+                if (badge != null) dl.AddText(new Vector2(min.X + 24 * S + ImGui.CalcTextSize(label).X, ty), (active ? Theme.AccentText : badgeColor).U32(), badge);
             }
             x += widths[i] + gap;
         }
