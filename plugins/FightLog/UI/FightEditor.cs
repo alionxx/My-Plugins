@@ -37,8 +37,9 @@ internal static class FightEditor
     /// Um quadro por turno, com as duas trocas na ordem em que acontecem. Em cada troca: quem ataca, os dois rolls e o que deu.
     /// newestFirst põe o turno atual no alto, para a gravação.
     /// </summary>
-    public static bool Turns(Fight f, bool newestFirst = false)
+    public static bool Turns(Fight f, bool newestFirst = false, bool told = false)
     {
+        neutral = told;
         var r = Engine.Compute(f);
         var changed = false;
         Turn? remove = null;
@@ -62,7 +63,9 @@ internal static class FightEditor
         return changed;
     }
 
-    static string FirstName(string name) => name.Trim() == "" ? T("Opp.", "Opon.") : name.Trim().Split(' ')[0];
+    static bool neutral;   // luta narrada: os dois pelo nome, sem "você"
+
+    static string Who(Fight f, Side s) => neutral ? Announcer.Name(f, s) : s == Side.Me ? T("You", "Você") : f.Opponent.Trim() == "" ? T("Opp.", "Opon.") : f.Opponent.Trim().Split(' ')[0];
 
     static bool TurnRow(Fight f, FightResult r, Turn t, int n, bool extra, ref Turn? remove)
     {
@@ -93,8 +96,8 @@ internal static class FightEditor
         if (x.Counted)
         {
             var hp = wide ? new Vector2(start.X + width - tools - hpW, mid - line - 2 * S) : start + new Vector2(MathF.Max(80 * S, width - tools * 2 - hpW - gap), 0);
-            Charts.HpBar(dl, hp, hpW - gap, 62 * S, T("Me", "Eu"), x.MyHp, f.Rules.Hp, Charts.Mine);
-            Charts.HpBar(dl, hp + new Vector2(0, line + 4 * S), hpW - gap, 62 * S, FirstName(f.Opponent), x.OppHp, f.Rules.Hp, Charts.Theirs);
+            Charts.HpBar(dl, hp, hpW - gap, 62 * S, neutral ? Who(f, Side.Me) : T("Me", "Eu"), x.MyHp, f.Rules.Hp, Charts.Mine);
+            Charts.HpBar(dl, hp + new Vector2(0, line + 4 * S), hpW - gap, 62 * S, Who(f, Side.Opponent), x.OppHp, f.Rules.Hp, Charts.Theirs);
         }
         if (!extra)
         {
@@ -123,7 +126,7 @@ internal static class FightEditor
 
         // o que não cabe nas trocas: especiais ganhos e a anotação
         var indent = wide ? numW : 0;
-        var gained = string.Join("   ", new[] { Gained(T("You", "Você"), x.MyGained), Gained(FirstName(f.Opponent), x.OppGained) }.Where(g => g != ""));
+        var gained = string.Join("   ", new[] { Gained(Who(f, Side.Me), x.MyGained), Gained(Who(f, Side.Opponent), x.OppGained) }.Where(g => g != ""));
         if (gained != "")
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + indent);
@@ -155,16 +158,17 @@ internal static class FightEditor
         ImGui.PushID((int)attacker);
         var pad = 12 * S;
         float left = p.X + pad, right = p.X + size.X - pad, y = p.Y + 7 * S;
-        var opponent = FirstName(f.Opponent);
+        var me = Who(f, Side.Me);
+        var opponent = Who(f, Side.Opponent);
 
         // linha 1: quem ataca, o especial e o que aconteceu
-        var (text, color) = Outcome(x, mine);
+        var (text, color) = Outcome(x, mine || neutral);
         if (skipped) (text, color) = (T("Not fought", "Não aconteceu"), Theme.TextMute);
         else if (open && !x.Valid) (text, color) = (T("Now", "Agora"), Theme.Accent);
         var tw = ImGui.CalcTextSize(text).X;
         dl.AddText(new Vector2(right - tw, y), color.U32(), text);
         Charts.Dot(dl, new Vector2(left + 4 * S, y + line / 2), mine ? Charts.Mine : Charts.Theirs);
-        var title = Widgets.Ellipsize(mine ? T("You attack", "Você ataca") : T($"{opponent} attacks", $"{opponent} ataca"), MathF.Max(20 * S, right - left - tw - 30 * S));
+        var title = Widgets.Ellipsize(mine && !neutral ? T("You attack", "Você ataca") : T($"{Who(f, attacker)} attacks", $"{Who(f, attacker)} ataca"), MathF.Max(20 * S, right - left - tw - 30 * S));
         dl.AddText(new Vector2(left + 14 * S, y), (skipped ? Theme.TextMute : Theme.Text).U32(), title);
         var after = left + 14 * S + ImGui.CalcTextSize(title).X + 8 * S;
         changed |= SpecialPill(f, r, t, result, x, n, attacker, new Vector2(after, y - S), right - tw - after - 8 * S);
@@ -175,12 +179,12 @@ internal static class FightEditor
         var cellW = 46 * S;
         var versus = T("vs", "x");
         var vsW = ImGui.CalcTextSize(versus).X + 20 * S;
-        var nameW = MathF.Max(0, MathF.Min(MathF.Max(ImGui.CalcTextSize(T("You", "Você")).X, ImGui.CalcTextSize(opponent).X) + 8 * S, (right - left - cellW * 2 - vsW) / 2));
+        var nameW = MathF.Max(0, MathF.Min(MathF.Max(ImGui.CalcTextSize(me).X, ImGui.CalcTextSize(opponent).X) + 8 * S, (right - left - cellW * 2 - vsW) / 2));
         void Roll(float at, Side who, bool attack)
         {
             var value = t.Get(who, attack);
             var won = x.Valid && (attack == (x.Result == Hit.Hit));
-            dl.AddText(new Vector2(at, y + 5 * S), Theme.TextMute.U32(), Widgets.Ellipsize(who == Side.Me ? T("You", "Você") : opponent, nameW - 6 * S));
+            dl.AddText(new Vector2(at, y + 5 * S), Theme.TextMute.U32(), Widgets.Ellipsize(who == Side.Me ? me : opponent, nameW - 6 * S));
             ImGui.SetCursorScreenPos(new Vector2(at + nameW, y));
             changed |= Cell(attack ? "a" : "d", value, f.Rules.RollDie, open && value == null, v => t.Set(who, attack, v), 46, 5, x.Valid && !won);
         }
@@ -223,7 +227,7 @@ internal static class FightEditor
     }
 
     /// <summary>Campo de um roll. Vazio = ainda não rolou.</summary>
-    static bool Cell(string id, int? value, int die, bool waiting, Action<int?> set, float width = 50, float padY = 8, bool lost = false)
+    internal static bool Cell(string id, int? value, int die, bool waiting, Action<int?> set, float width = 50, float padY = 8, bool lost = false)
     {
         var text = value?.ToString() ?? "";
         var odd = value is { } v && (v < 1 || (die > 0 && v > die));

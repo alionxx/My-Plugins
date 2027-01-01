@@ -5,12 +5,13 @@ using Dalamud.Interface.Windowing;
 
 namespace FightLog.UI;
 
-public enum Tab { Record, History, Stats, Rules, Settings }
+public enum Tab { Record, Announce, History, Stats, Rules, Settings }
 
 /// <summary>Janela única do plugin: o menu à esquerda e a tela da aba escolhida.</summary>
 public sealed class MainWindow : Window
 {
     readonly Session session;
+    readonly AnnouncePage announce;
     readonly HistoryPage history;
     readonly StatsPage stats;
     readonly RulesPage rules;
@@ -26,6 +27,7 @@ public sealed class MainWindow : Window
     {
         this.session = session;
         Record = new RecordPage(session);
+        announce = new AnnouncePage(session, f => { history!.Open(f); tab = Tab.History; });
         history = new HistoryPage(session, () => tab = Tab.Record);
         stats = new StatsPage(session, f => { history.Open(f); tab = Tab.History; });
         rules = new RulesPage(Record.VenuesChanged);
@@ -62,6 +64,7 @@ public sealed class MainWindow : Window
             switch (tab)
             {
                 case Tab.Record: Record.Draw(); break;
+                case Tab.Announce: announce.Draw(); break;
                 case Tab.History: history.Draw(); break;
                 case Tab.Stats: stats.Draw(); break;
                 case Tab.Rules: rules.Draw(); break;
@@ -74,6 +77,7 @@ public sealed class MainWindow : Window
     static (Tab Tab, FontAwesomeIcon Icon, string Label)[] Items() => new[]
     {
         (Tab.Record, FontAwesomeIcon.FistRaised, T("Fight", "Luta")),
+        (Tab.Announce, FontAwesomeIcon.Bullhorn, T("Announcer", "Narrador")),
         (Tab.History, FontAwesomeIcon.BookOpen, T("History", "Histórico")),
         (Tab.Stats, FontAwesomeIcon.ChartBar, T("Stats", "Estatísticas")),
         (Tab.Rules, FontAwesomeIcon.BalanceScale, T("Rules", "Regras")),
@@ -101,7 +105,7 @@ public sealed class MainWindow : Window
             Widgets.DrawIconCentered(dl, new Vector2(narrow ? (p.X + q.X) / 2 : p.X + 17 * S, mid), icon, active ? Theme.Accent : hovered ? Theme.Text : Theme.TextDim);
             if (!narrow) dl.AddText(new Vector2(p.X + 34 * S, mid - ImGui.GetTextLineHeight() / 2), (active || hovered ? Theme.Text : Theme.TextDim).U32(), label);
             else if (hovered) Widgets.Tooltip(label);
-            if (t == Tab.Record && session.Store.Recorder is { } rec) dl.AddCircleFilled(new Vector2(q.X - 7 * S, narrow ? p.Y + 7 * S : mid), 4 * S, (rec.Paused ? Theme.Warning : Theme.Danger).U32());
+            if ((t == Tab.Record ? session.Store.Recorder : t == Tab.Announce ? session.Store.Announcing : null) is { } rec) dl.AddCircleFilled(new Vector2(q.X - 7 * S, narrow ? p.Y + 7 * S : mid), 4 * S, (rec.Paused ? Theme.Warning : Theme.Danger).U32());
         }
     }
 }

@@ -15,10 +15,16 @@ public sealed class Session(FightStore store)
             Recent.Insert(0, roll);
             if (Recent.Count > 12) Recent.RemoveAt(Recent.Count - 1);
         }
+        if (Store.Announcing is { } told)
+        {
+            var g = told.Fight;
+            Side? who = Matches(g.Me, g.MyWorld, roll) ? Side.Me : Matches(g.Opponent, g.OpponentWorld, roll) ? Side.Opponent : null;
+            if (who is { } s) { told.Add(s, roll.Value, roll.Die, Plugin.Cfg.Extra); Store.Save(); }
+        }
         if (Store.Recorder is not { } rec) return;
         Side side;
         if (roll.Self) side = Side.Me;
-        else if (IsOpponent(rec.Fight, roll)) side = Side.Opponent;
+        else if (Matches(rec.Fight.Opponent, rec.Fight.OpponentWorld, roll)) side = Side.Opponent;
         else return;
 
         var before = Engine.Compute(rec.Fight).Ko;
@@ -31,10 +37,10 @@ public sealed class Session(FightStore store)
     }
 
     /// <summary>Confere nome e mundo. Um nome digitado sem sobrenome vale pelo primeiro nome.</summary>
-    static bool IsOpponent(Fight f, SeenRoll r)
+    static bool Matches(string fighter, uint world, SeenRoll r)
     {
-        if (f.OpponentWorld != 0 && r.World != 0 && f.OpponentWorld != r.World) return false;
-        var name = f.Opponent.Trim();
+        if (world != 0 && r.World != 0 && world != r.World) return false;
+        var name = fighter.Trim();
         if (name == "") return false;
         return string.Equals(name, r.Name, StringComparison.OrdinalIgnoreCase)
             || (!name.Contains(' ') && string.Equals(name, r.Name.Split(' ')[0], StringComparison.OrdinalIgnoreCase));

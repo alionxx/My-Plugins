@@ -80,6 +80,11 @@ public sealed class Fight
     public string Opponent { get; set; } = "";
     /// <summary>Mundo de origem do oponente, quando conhecido (0 = não conferir).</summary>
     public uint OpponentWorld { get; set; }
+    /// <summary>Nomes curtos para anunciar. Vazio = primeiro nome.</summary>
+    public string MyNick { get; set; } = "";
+    public string OppNick { get; set; } = "";
+    /// <summary>Mundo de quem está no meu lugar, só em lutas narradas (0 = não conferir).</summary>
+    public uint MyWorld { get; set; }
     public int? MyInit { get; set; }
     public int? OppInit { get; set; }
     public BellChoice Bell { get; set; }
