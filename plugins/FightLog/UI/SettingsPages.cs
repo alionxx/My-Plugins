@@ -47,6 +47,8 @@ internal sealed class SettingsPage
     static float S => Theme.Scale;
     static Configuration Cfg => Plugin.Cfg;
     bool dirty;
+    float? pendingScale;
+    string hexFor = "", hexText = "";
 
     public void Draw()
     {
@@ -79,6 +81,23 @@ internal sealed class SettingsPage
                     var p = Kit.Choice("size", sizes.Select(x => $"{x * 100:0}%").ToList(), Array.FindIndex(sizes, x => Math.Abs(x - Cfg.UiScale) < 0.01f));
                     if (p >= 0) { Cfg.UiScale = sizes[p]; dirty = true; }
                 });
+                Kit.Row(T("Exact size", "Tamanho exato"), T("Drag and release, or Ctrl+click to type. Changes the text and everything else.", "Arraste e solte, ou Ctrl+clique para digitar. Muda o texto e todo o resto."), () =>
+                {
+                    var pct = (pendingScale ?? Cfg.UiScale) * 100f;
+                    ImGui.SetNextItemWidth(MathF.Min(240 * S, Kit.Avail));
+                    if (ImGui.SliderFloat("##scale", ref pct, 70, 160, "%.0f%%", ImGuiSliderFlags.AlwaysClamp)) pendingScale = pct / 100f;
+                    // só ao soltar: mudar durante o arraste moveria a barra debaixo do mouse
+                    if (ImGui.IsItemActive() || pendingScale is not { } v) return;
+                    Cfg.UiScale = MathF.Round(v * 100) / 100;
+                    pendingScale = null;
+                    dirty = true;
+                });
+                var modes = new[] { "auto", "full", "compact" };
+                Kit.Row(T("Sidebar", "Barra lateral"), T("Automatic turns into icons when the window gets narrow.", "A automática vira só ícones quando a janela fica estreita."), () =>
+                {
+                    var p = Kit.Choice("side", new[] { T("Automatic", "Automática"), T("Full", "Completa"), T("Icons only", "Só ícones") }, Array.IndexOf(modes, Cfg.SidebarMode));
+                    if (p >= 0) { Cfg.SidebarMode = modes[p]; dirty = true; }
+                });
                 Kit.Row(T("Window opacity", "Opacidade da janela"), null, () =>
                 {
                     var op = Cfg.WindowOpacity * 100f;
@@ -87,6 +106,10 @@ internal sealed class SettingsPage
                 });
                 Kit.Row(T("Accent color", "Cor de destaque"), null, () => Swatches("acc", Theme.AccentPresets, Cfg.AccentColor, c => Cfg.AccentColor = c));
                 Kit.Row(T("Background", "Fundo"), null, () => Swatches("bg", Theme.BackgroundPresets, Cfg.BackgroundColor, c => Cfg.BackgroundColor = c));
+                if (!Widgets.Button("lookReset", null, T("Restore default look", "Restaurar aparência padrão"), ButtonKind.Ghost)) return;
+                var d = new Configuration();
+                (Cfg.AccentColor, Cfg.BackgroundColor, Cfg.WindowOpacity, Cfg.UiScale, Cfg.SidebarMode) = (d.AccentColor, d.BackgroundColor, d.WindowOpacity, d.UiScale, d.SidebarMode);
+                dirty = true;
             });
             Kit.Panel("##cmds", () =>
             {
@@ -118,5 +141,24 @@ internal sealed class SettingsPage
             dl.AddCircle(c, d / 2 - 3 * S, Vector4.One.Alpha(0.15f).U32());
             if (presets[i].Rgb == current) dl.AddCircle(c, d / 2, Theme.Text.U32(), 0, 2 * S);
         }
+        // cor exata: o quadradinho abre o seletor e o campo aceita o código hexadecimal
+        var w = 90 * S;
+        Kit.SameLineIf(w + ImGui.GetFrameHeight() + 6 * S, 14);
+        var v = Theme.Hex(current);
+        var rgb = new Vector3(v.X, v.Y, v.Z);
+        if (ImGui.ColorEdit3($"##{id}exact", ref rgb, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel | ImGuiColorEditFlags.NoAlpha)) { set(Theme.ToRgb(new Vector4(rgb, 1))); dirty = true; }
+        Kit.Tip(T("Pick any color", "Escolher qualquer cor"));
+        ImGui.SameLine(0, 6 * S);
+        var text = hexFor == id ? hexText : $"#{current:X6}";
+        ImGui.SetNextItemWidth(w);
+        if (ImGui.InputText($"##{id}hex", ref text, 8, ImGuiInputTextFlags.AutoSelectAll))
+        {
+            var code = text.Trim().TrimStart('#');
+            if (code.Length == 6 && uint.TryParse(code, System.Globalization.NumberStyles.HexNumber, null, out var typed)) { set(typed); dirty = true; }
+        }
+        // enquanto digita, guarda o texto incompleto; ao sair, volta a mostrar a cor em uso
+        if (ImGui.IsItemActive()) (hexFor, hexText) = (id, text);
+        else if (hexFor == id) hexFor = "";
+        Kit.Tip(T("Color code, like #EE8A3C", "Código da cor, como #EE8A3C"));
     }
 }

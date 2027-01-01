@@ -119,11 +119,11 @@ internal sealed class RecordPage(Session session)
             Kit.Panel("##score", () => { DrawScore(f, r); DrawStatus(rec, r); DrawSpecials(f, r); DrawActions(rec, r); });
             Kit.Panel("##turns", () =>
             {
-                Kit.Heading(T("Turns", "Turnos"), T("Click any roll to fix it. Everything is recalculated.", "Clique em qualquer roll para corrigir. Tudo é recalculado."));
-                if (FightEditor.Turns(f)) Store.Changed();
+                Kit.Heading(T("Turns", "Turnos"), T("Newest turn first. Click any roll to fix it.", "Turno mais novo primeiro. Clique em qualquer roll para corrigir."));
+                if (FightEditor.Turns(f, true)) Store.Changed();
             });
             Kit.Panel("##feed", () => DrawFeed(rec));
-            Kit.Panel("##numbers", () => { Kit.Heading(T("This fight", "Esta luta")); FightEditor.Numbers(f); });
+            Kit.Panel("##numbers", () => { FightEditor.Numbers(f); });
             Kit.Panel("##head", () =>
             {
                 Kit.Heading(T("Details", "Detalhes"));
@@ -134,7 +134,7 @@ internal sealed class RecordPage(Session session)
         });
     }
 
-    static void DrawScore(Fight f, FightResult r)
+    internal static void DrawScore(Fight f, FightResult r)
     {
         var gap = 24 * S;
         var w = (Kit.Avail - gap) / 2;
@@ -142,19 +142,20 @@ internal sealed class RecordPage(Session session)
         var dl = ImGui.GetWindowDrawList();
         var line = ImGui.GetTextLineHeight();
         var big = Widgets.FontTextSize(Plugin.Fonts.Huge, "0").Y;
-        void One(float x, string name, int hp, int stored, int defs)
+        void One(float x, string name, int hp, int stored, int defs, Vector4 color)
         {
             var p = start + new Vector2(x, 0);
-            dl.AddText(p, Theme.TextDim.U32(), Widgets.Ellipsize(name, w));
-            using (Plugin.Fonts.Huge.Push()) dl.AddText(p + new Vector2(0, line), Theme.Text.U32(), hp.ToString());
+            Charts.Dot(dl, p + new Vector2(4 * S, line / 2), color);
+            dl.AddText(p + new Vector2(14 * S, 0), Theme.TextDim.U32(), Widgets.Ellipsize(name, w - 14 * S));
             var frac = f.Rules.Hp > 0 ? (float)hp / f.Rules.Hp : 0;
-            Widgets.DrawProgress(dl, p + new Vector2(0, line + big + 4 * S), new Vector2(w, 8 * S), frac, frac > 0.5f ? Theme.Success : frac > 0.2f ? Theme.Warning : Theme.Danger);
+            using (Plugin.Fonts.Huge.Push()) dl.AddText(p + new Vector2(0, line), (frac > 0.2f ? Theme.Text : Theme.Danger).U32(), hp.ToString());
+            Widgets.DrawProgress(dl, p + new Vector2(0, line + big + 4 * S), new Vector2(w, 8 * S), frac, color);
             var info = T($"Specials: {stored}", $"Especiais: {stored}");
             if (f.Rules.DefensesForSpecial > 0) info += T($"   Defenses: {defs}/{f.Rules.DefensesForSpecial}", $"   Defesas: {defs}/{f.Rules.DefensesForSpecial}");
             dl.AddText(p + new Vector2(0, line + big + 18 * S), (stored > 0 ? Theme.Accent : Theme.TextMute).U32(), Widgets.Ellipsize(info, w));
         }
-        One(0, f.Me, r.MyHp, r.MyStored, r.MyDefenses);
-        One(w + gap, f.Opponent, r.OppHp, r.OppStored, r.OppDefenses);
+        One(0, f.Me, r.MyHp, r.MyStored, r.MyDefenses, Charts.Mine);
+        One(w + gap, f.Opponent, r.OppHp, r.OppStored, r.OppDefenses, Charts.Theirs);
         ImGui.Dummy(new Vector2(Kit.Avail, line * 2 + big + 22 * S));
     }
 
