@@ -178,8 +178,8 @@ internal sealed class AnnouncePage(Session session, Action<Fight> saved)
         Widgets.Toggle("showText", T("Edit the score text", "Editar o texto do placar"), ref showText);
         if (!showText) return;
         Kit.Wrap(T("{1} and {2} are the names. Also: {hp1} {hp2} {blocks1} {blocks2} {round}", "{1} e {2} são os nomes. E também: {hp1} {hp2} {blocks1} {blocks2} {round}"), Theme.TextMute);
-        if (Kit.Text("thp", Cfg.ShoutHp, Kit.Avail, 200, v => Cfg.ShoutHp = v)) Cfg.Save();
-        if (Kit.Text("tblocks", Cfg.ShoutBlocks, Kit.Avail, 200, v => Cfg.ShoutBlocks = v)) Cfg.Save();
+        if (Kit.Text("thp", Cfg.ShoutHp, Kit.Avail, 200, v => Cfg.ShoutHp = v)) Cfg.Changed();
+        if (Kit.Text("tblocks", Cfg.ShoutBlocks, Kit.Avail, 200, v => Cfg.ShoutBlocks = v)) Cfg.Changed();
         if (Widgets.Button("reset", null, T("Restore the original text", "Voltar ao texto original"), ButtonKind.Ghost)) { (Cfg.ShoutHp, Cfg.ShoutBlocks) = (Announcer.DefaultHp, Announcer.DefaultBlocks); Cfg.Save(); }
     }
 

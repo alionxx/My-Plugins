@@ -49,7 +49,22 @@ public unsafe partial class AutoBuyer : IDisposable
     public int CrystalCap = 9999, CrystalMargin;
     public string HomeDc = "", HomeWorld = "", Scope = "";
     public bool Cross; public long WorldPenalty = 20_000, DcPenalty = 200_000;
-    public bool LogCallbacks;                   // diagnostico: grava callbacks.txt na Area de Trabalho
+    /// <summary>Diagnóstico: grava os callbacks do jogo em um arquivo na Área de Trabalho. O gancho só existe enquanto está ligado.</summary>
+    public bool LogCallbacks
+    {
+        get => fireHook is { IsEnabled: true };
+        set
+        {
+            if (value == LogCallbacks) return;
+            if (!value) { fireHook!.Disable(); return; }
+            try
+            {
+                fireHook ??= Plugin.Hooks.HookFromAddress<FireCbDelegate>(AtkUnitBase.Addresses.FireCallback.Value, FireDetour);
+                fireHook.Enable();
+            }
+            catch (Exception e) { Plugin.Log.Warning("[TCBuy] FireCallback hook failed: " + e.Message); }
+        }
+    }
 
     // atrasos aleatorios definidos pelo usuario (ms)
     public bool UseDelays = true;
@@ -168,13 +183,6 @@ public unsafe partial class AutoBuyer : IDisposable
         life.RegisterListener(AddonEvent.PreFinalize, "SelectYesno", OnYesNoClose);
         life.RegisterListener(AddonEvent.PostSetup, "InputNumeric", OnNumeric);
 
-        try
-        {
-            fireHook = Plugin.Hooks.HookFromAddress<FireCbDelegate>(AtkUnitBase.Addresses.FireCallback.Value, FireDetour);
-            fireHook.Enable();
-        }
-        catch (Exception e) { Plugin.Log.Warning("[TCBuy] FireCallback hook failed: " + e.Message); }
-
         Plugin.Mb.ItemPurchased += OnPurchased;
         Plugin.Mb.OfferingsReceived += OnOfferings;
         Plugin.Fw.Update += Tick;
@@ -189,7 +197,6 @@ public unsafe partial class AutoBuyer : IDisposable
     // log de callbacks (diagnostico, desligado por padrao)
     byte FireDetour(AtkUnitBase* addon, uint count, AtkValue* values, byte close)
     {
-        if (LogCallbacks)
             try
             {
                 var name = addon->NameString;
@@ -208,7 +215,10 @@ public unsafe partial class AutoBuyer : IDisposable
                     };
                     sb.Append($" [{k}]{v.Type}={s}");
                 }
-                File.AppendAllText(Desk("tcbuy-callbacks.txt"), sb.AppendLine().ToString());
+                // recomeça o arquivo ao passar de 2 MB: esquecido ligado, não cresce sem fim
+                var file = Desk("tcbuy-callbacks.txt"); var line = sb.AppendLine().ToString();
+                if (File.Exists(file) && new FileInfo(file).Length > 2_000_000) File.WriteAllText(file, line);
+                else File.AppendAllText(file, line);
             }
             catch { }
         return fireHook!.Original(addon, count, values, close);

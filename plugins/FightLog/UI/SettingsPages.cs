@@ -39,7 +39,7 @@ internal sealed class RulesPage(Action changed)
         });
     });
 
-    void Save() { Plugin.Cfg.Save(); changed(); }
+    void Save() { Plugin.Cfg.Changed(); changed(); }
 }
 
 internal sealed class SettingsPage

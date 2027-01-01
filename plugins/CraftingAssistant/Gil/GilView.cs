@@ -173,11 +173,13 @@ public sealed class GilView
 
     static string KindText(SearchEntry e) => e.Kind == EntryKind.Workshop ? "Workshop" : $"{e.Job} {e.Level}";
 
+    string foundFor = ""; List<SearchEntry> found = new();   // refeito só quando o texto muda
+
     void DrawResults()
     {
         var q = search.Trim();
-        var found = data.Searchable.Where(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) && service.Sellable(e.ItemId))
-            .OrderBy(e => !e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)).ThenBy(e => e.Name.Length).Take(24).ToList();
+        if (q != foundFor) (foundFor, found) = (q, data.Searchable.Where(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) && service.Sellable(e.ItemId))
+            .OrderBy(e => !e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)).ThenBy(e => e.Name.Length).Take(24).ToList());
         Panel("##found", () =>
         {
             Title(found.Count == 0 ? T("Nothing found", "Nada encontrado") : T("Choose the item", "Escolha o item"), T("Only items that can be crafted and sold on the Market Board.", "Só itens que dá para craftar e vender no Market Board."));

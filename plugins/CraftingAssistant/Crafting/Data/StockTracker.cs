@@ -85,6 +85,16 @@ public sealed unsafe class StockTracker : IDisposable
         return d;
     }
 
+    static Dictionary<uint, int> bag = new(); static DateTime bagAt;
+
+    /// <summary>Quantidade no inventário para mostrar na tela: uma leitura só, refeita a cada meio segundo. A automação usa InInventory, sempre ao vivo.</summary>
+    public static int Shown(uint id)
+    {
+        var now = DateTime.UtcNow;
+        if (now >= bagAt) { bag = InventorySnapshot(); bagAt = now.AddSeconds(0.5); }
+        return bag.GetValueOrDefault(id);
+    }
+
     /// <summary>Gil do personagem.</summary>
     public static long Gil()
     {

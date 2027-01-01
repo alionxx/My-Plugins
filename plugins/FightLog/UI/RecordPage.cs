@@ -64,7 +64,7 @@ internal sealed class RecordPage(Session session)
                 People(session, "##people", false, (name, world) => (opponent, opponentWorld) = (name, world));
             });
             Kit.Row(T("My character", "Meu personagem"), T("Only the name shown in the log. Your rolls are always recognized.", "Só o nome mostrado no registro. Os seus rolls são sempre reconhecidos."),
-                () => { if (Kit.Text("myname", Cfg.MyName, MathF.Min(280 * S, Kit.Avail), 64, v => Cfg.MyName = v, MyName)) Cfg.Save(); });
+                () => { if (Kit.Text("myname", Cfg.MyName, MathF.Min(280 * S, Kit.Avail), 64, v => Cfg.MyName = v, MyName)) Cfg.Changed(); });
         });
         Kit.Panel("##rules", () =>
         {

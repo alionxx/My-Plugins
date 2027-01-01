@@ -53,7 +53,11 @@ public sealed class Plugin : IDalamudPlugin
         });
     }
 
-    void OnUpdate(IFramework _) => store.AutoSave();
+    void OnUpdate(IFramework _)
+    {
+        store.AutoSave();
+        Cfg.AutoSave();
+    }
 
     void OnCommand(string command, string args)
     {
@@ -69,7 +73,7 @@ public sealed class Plugin : IDalamudPlugin
                 else { rec.Paused = !rec.Paused; Say(rec.Paused ? T("Paused.", "Pausado.") : T("Recording.", "Gravando.")); }
                 break;
             case "undo":
-                if (store.Recorder?.UndoLast() is { } e) { store.Save(); Say(T($"Removed the {e.Value}.", $"Roll {e.Value} desfeito.")); }
+                if (store.Recorder?.UndoLast() is { } e) { store.RollAdded(); Say(T($"Removed the {e.Value}.", $"Roll {e.Value} desfeito.")); }
                 else Say(T("Nothing to undo.", "Nada para desfazer."));
                 break;
             default: win.Toggle(); break;
