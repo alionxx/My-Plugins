@@ -6,12 +6,26 @@ namespace FightLog.UI;
 /// <summary>As métricas da aba Stats da planilha, uma coluna por venue: regras diferentes não se misturam.</summary>
 internal sealed class StatsPage(Session session)
 {
+    readonly StatsFilter filter = new();
+
     public void Draw() => Kit.Page("##stats", T("Stats", "Estatísticas"), T("One column per venue, so different rules never mix. Averages use the raw rolls, without bonuses.", "Uma coluna por venue, para regras diferentes não se misturarem. As médias usam o roll puro, sem bônus."), () =>
     {
-        var groups = session.Store.Fights.GroupBy(f => f.Rules.Name).OrderBy(g => g.Key).Select(g => (g.Key, Stats: Stats.Of(g))).Where(g => g.Stats.Fights > 0).ToList();
-        if (groups.Count == 0)
+        var all = session.Store.Fights.Where(f => Engine.Compute(f).TurnsPlayed > 0).ToList();
+        if (all.Count == 0)
         {
             Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No numbers yet", "Sem números ainda"), T("Save a fight to see them.", "Guarde uma luta para ver."), height: 220 * Theme.Scale);
+            return;
+        }
+        Kit.Panel("##filter", () =>
+        {
+            Kit.Row(T("My character", "Meu personagem"), null, () => Pick("me", T("All my characters", "Todos os meus personagens"), filter.Characters(all), ref filter.Me));
+            Kit.Row(T("Against", "Contra"), null, () => Pick("opp", T("Any opponent", "Qualquer oponente"), filter.Opponents(all), ref filter.Opponent));
+            if ((filter.Me ?? filter.Opponent) != null && Widgets.Button("clear", FontAwesomeIcon.Times, T("Clear filters", "Limpar filtros"))) filter.Me = filter.Opponent = null;
+        });
+        var groups = filter.Apply(all).GroupBy(f => f.Rules.Name).OrderBy(g => g.Key).Select(g => (g.Key, Stats: Stats.Of(g))).ToList();
+        if (groups.Count == 0)
+        {
+            Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No fights with these filters", "Nenhuma luta com esses filtros"), T("Pick another character or clear the filters.", "Escolha outro personagem ou limpe os filtros."), height: 220 * Theme.Scale);
             return;
         }
         Kit.Panel("##table", () =>
@@ -31,6 +45,17 @@ internal sealed class StatsPage(Session session)
             ImGui.EndTable();
         });
     });
+
+    static void Pick(string id, string any, List<(string Name, int Fights)> names, ref string? value)
+    {
+        static string Show(string n) => n == "" ? T("(no name)", "(sem nome)") : n;
+        ImGui.SetNextItemWidth(MathF.Min(320 * Theme.Scale, Kit.Avail));
+        if (!ImGui.BeginCombo("##" + id, value == null ? any : Show(value))) return;
+        if (ImGui.Selectable(any, value == null)) value = null;
+        foreach (var (name, fights) in names)
+            if (ImGui.Selectable($"{Show(name)}  ({fights})##{name}", name.Equals(value, StringComparison.OrdinalIgnoreCase))) value = name;
+        ImGui.EndCombo();
+    }
 
     static IEnumerable<(string, Func<Stats, string>?)> Metrics()
     {
