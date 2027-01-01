@@ -1,3 +1,4 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 
@@ -16,16 +17,11 @@ internal sealed class StatsPage(Session session)
             Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No numbers yet", "Sem números ainda"), T("Save a fight to see them.", "Guarde uma luta para ver."), height: 220 * Theme.Scale);
             return;
         }
-        Kit.Panel("##filter", () =>
-        {
-            Kit.Row(T("My character", "Meu personagem"), null, () => Pick("me", T("All my characters", "Todos os meus personagens"), filter.Characters(all), ref filter.Me));
-            Kit.Row(T("Against", "Contra"), null, () => Pick("opp", T("Any opponent", "Qualquer oponente"), filter.Opponents(all), ref filter.Opponent));
-            if ((filter.Me ?? filter.Opponent) != null && Widgets.Button("clear", FontAwesomeIcon.Times, T("Clear filters", "Limpar filtros"))) filter.Me = filter.Opponent = null;
-        });
+        Kit.Panel("##filter", () => Blocks(all));
         var groups = filter.Apply(all).GroupBy(f => f.Rules.Name).OrderBy(g => g.Key).Select(g => (g.Key, Stats: Stats.Of(g))).ToList();
         if (groups.Count == 0)
         {
-            Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No fights with these filters", "Nenhuma luta com esses filtros"), T("Pick another character or clear the filters.", "Escolha outro personagem ou limpe os filtros."), height: 220 * Theme.Scale);
+            Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No fights with these filters", "Nenhuma luta com esses filtros"), T("Change one of the blocks or clear the filters.", "Mude um dos blocos ou limpe os filtros."), height: 220 * Theme.Scale);
             return;
         }
         Kit.Panel("##table", () =>
@@ -46,15 +42,43 @@ internal sealed class StatsPage(Session session)
         });
     });
 
-    static void Pick(string id, string any, List<(string Name, int Fights)> names, ref string? value)
+    /// <summary>Três blocos lado a lado (empilhados em janela estreita). Bloco vazio não filtra.</summary>
+    void Blocks(List<Fight> all)
+    {
+        var gap = 12 * Theme.Scale;
+        var wide = Kit.Avail >= 560 * Theme.Scale;
+        var w = wide ? (Kit.Avail - 2 * gap) / 3 : Kit.Avail;
+        var start = ImGui.GetCursorScreenPos(); // posição direta: SameLine desceria os títulos
+        Pick("me", T("Who fought", "Quem lutou"), T("Anyone", "Qualquer um"), filter.Characters(all), ref filter.Me, w);
+        if (wide) ImGui.SetCursorScreenPos(start + new Vector2(w + gap, 0));
+        Pick("opp", T("Against whom", "Contra quem lutou"), T("Anyone", "Qualquer um"), filter.Opponents(all), ref filter.Opponent, w);
+        if (wide) ImGui.SetCursorScreenPos(start + new Vector2(2 * (w + gap), 0));
+        Pick("venue", T("Where", "Onde lutou"), T("Anywhere", "Qualquer lugar"), filter.Venues(all), ref filter.Venue, w);
+
+        var n = filter.Apply(all).Count;
+        ImGui.AlignTextToFramePadding();
+        Widgets.Dim(filter.Any ? T($"{n} of {all.Count} fights", $"{n} de {all.Count} lutas") : T($"All {all.Count} fights. Empty blocks are ignored.", $"Todas as {all.Count} lutas. Blocos vazios são ignorados."));
+        if (!filter.Any) return;
+        ImGui.SameLine(0, gap);
+        if (Widgets.Button("clear", null, T("Clear filters", "Limpar filtros"))) filter.Clear();
+    }
+
+    static void Pick(string id, string title, string any, List<(string Name, int Fights)> names, ref string? value, float width)
     {
         static string Show(string n) => n == "" ? T("(no name)", "(sem nome)") : n;
-        ImGui.SetNextItemWidth(MathF.Min(320 * Theme.Scale, Kit.Avail));
-        if (!ImGui.BeginCombo("##" + id, value == null ? any : Show(value))) return;
-        if (ImGui.Selectable(any, value == null)) value = null;
-        foreach (var (name, fights) in names)
-            if (ImGui.Selectable($"{Show(name)}  ({fights})##{name}", name.Equals(value, StringComparison.OrdinalIgnoreCase))) value = name;
-        ImGui.EndCombo();
+        ImGui.BeginGroup();
+        ImGui.TextColored(value == null ? Theme.TextMute : Theme.Accent, title);
+        ImGui.SetNextItemWidth(width);
+        var open = ImGui.BeginCombo("##" + id, value == null ? any : Show(value));
+        if (open)
+        {
+            if (ImGui.Selectable(any, value == null)) value = null;
+            foreach (var (name, fights) in names)
+                if (ImGui.Selectable($"{Show(name)}  ({fights})##{name}", name.Equals(value, StringComparison.OrdinalIgnoreCase))) value = name;
+            ImGui.EndCombo();
+        }
+        else if (value != null) ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), Theme.Accent.U32(), 6 * Theme.Scale);
+        ImGui.EndGroup();
     }
 
     static IEnumerable<(string, Func<Stats, string>?)> Metrics()
