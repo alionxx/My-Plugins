@@ -9,6 +9,7 @@ public sealed class FightStore
     sealed class Data
     {
         public Fight? Active { get; set; }
+        public Fight? Announced { get; set; }
         public List<Fight> Fights { get; set; } = new();
     }
 
@@ -25,10 +26,20 @@ public sealed class FightStore
         path = Path.Combine(dir, "fights.json");
         data = Load();
         if (data.Active is { } a) Recorder = new Recorder(a) { Paused = true };   // volta pausada: pode ter passado tempo
+        if (data.Announced is { } n) Announcing = new Recorder(n) { Paused = true };
     }
 
     public List<Fight> Fights => data.Fights;
     public Recorder? Recorder { get; private set; }
+    /// <summary>Luta que está sendo narrada, à parte da minha. Não entra no histórico sozinha.</summary>
+    public Recorder? Announcing { get; private set; }
+
+    public void Announce(Fight? f)
+    {
+        data.Announced = f;
+        Announcing = f == null ? null : new Recorder(f);
+        Save();
+    }
 
     Data Load()
     {

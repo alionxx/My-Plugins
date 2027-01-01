@@ -18,6 +18,11 @@ public class Configuration : IPluginConfiguration
     public bool ReadDice { get; set; } = true;
     public bool Announce { get; set; } = true;
 
+    // narrador
+    public string ShoutChannel { get; set; } = "/sh";
+    public string ShoutHp { get; set; } = Announcer.DefaultHp;
+    public string ShoutBlocks { get; set; } = Announcer.DefaultBlocks;
+
     // aparência
     public uint AccentColor { get; set; } = 0xE0AE4C;
     public uint BackgroundColor { get; set; } = 0x12141A;

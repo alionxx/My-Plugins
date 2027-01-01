@@ -61,7 +61,7 @@ internal sealed class RecordPage(Session session)
                     (opponent, opponentWorld) = (p.Name.TextValue, p.HomeWorld.RowId);
                 Kit.SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Users, near));
                 if (Widgets.Button("near", FontAwesomeIcon.Users, near)) ImGui.OpenPopup("##people");
-                DrawPeople();
+                People(session, "##people", false, (name, world) => (opponent, opponentWorld) = (name, world));
             });
             Kit.Row(T("My character", "Meu personagem"), T("Only the name shown in the log. Your rolls are always recognized.", "Só o nome mostrado no registro. Os seus rolls são sempre reconhecidos."),
                 () => { if (Kit.Text("myname", Cfg.MyName, MathF.Min(280 * S, Kit.Avail), 64, v => Cfg.MyName = v, MyName)) Cfg.Save(); });
@@ -82,16 +82,18 @@ internal sealed class RecordPage(Session session)
                 opponent.Trim() == "" ? T("Choose the opponent first.", "Escolha o oponente primeiro.") : null, opponent.Trim() == "", height: 48 * S)) Start();
     });
 
-    void DrawPeople()
+    /// <summary>Menu com quem rolou há pouco e quem está por perto.</summary>
+    internal static void People(Session session, string popup, bool withMe, Action<string, uint> pick)
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
         ImGui.SetNextWindowSizeConstraints(new Vector2(260 * S, 0), new Vector2(420 * S, 420 * S));
-        if (ImGui.BeginPopup("##people"))
+        if (ImGui.BeginPopup(popup))
         {
             void Person(string name, uint world, string detail)
             {
-                if (ImGui.Selectable($"{name}{(detail == "" ? "" : $"  ({detail})")}##{name}{world}{detail}")) (opponent, opponentWorld) = (name, world);
+                if (ImGui.Selectable($"{name}{(detail == "" ? "" : $"  ({detail})")}##{name}{world}{detail}")) pick(name, world);
             }
+            if (withMe && Plugin.PlayerState.IsLoaded) Person(Plugin.PlayerState.CharacterName, Plugin.PlayerState.HomeWorld.RowId, T("me", "eu"));
             if (session.Recent.Count > 0)
             {
                 Widgets.Muted(T("Rolled recently", "Rolaram há pouco"));
@@ -122,7 +124,7 @@ internal sealed class RecordPage(Session session)
                 Kit.Heading(T("Turns", "Turnos"), T("Newest turn first. Click any roll to fix it.", "Turno mais novo primeiro. Clique em qualquer roll para corrigir."));
                 if (FightEditor.Turns(f, true)) Store.Changed();
             });
-            Kit.Panel("##feed", () => DrawFeed(rec));
+            Kit.Panel("##feed", () => DrawFeed(rec, Store.Changed));
             Kit.Panel("##numbers", () => { FightEditor.Numbers(f); });
             Kit.Panel("##head", () =>
             {
@@ -244,7 +246,7 @@ internal sealed class RecordPage(Session session)
         ImGui.PopStyleVar();
     }
 
-    void DrawFeed(Recorder rec)
+    internal static void DrawFeed(Recorder rec, Action changed)
     {
         Kit.Heading(T("Rolls read from chat", "Rolls lidos do chat"));
         if (rec.Feed.Count == 0) { Widgets.Dim(T("None yet.", "Nenhum ainda.")); return; }
@@ -273,7 +275,7 @@ internal sealed class RecordPage(Session session)
             if (Widgets.Button($"use{i}", null, use, ButtonKind.Ghost, tooltip: T("Puts this roll in the exchange that is open now, replacing what is there.", "Põe este roll na troca que está aberta agora, no lugar do que estiver lá.")))
             {
                 rec.Force(e);
-                Store.Changed();
+                changed();
             }
         }
     }
