@@ -15,7 +15,7 @@ internal static class Kit
 
     public static void Page(string id, string title, string sub, Action body)
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(Avail < 620 * S ? 12 : 24, 18) * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(Avail < 620 * S ? 10 : 18, 14) * S);
         var visible = ImGui.BeginChild(id, ImGui.GetContentRegionAvail(), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
         ImGui.PopStyleVar();
         if (visible)
@@ -137,22 +137,11 @@ internal static class Kit
         return Widgets.Button(id, icon, label, label == null ? ButtonKind.Ghost : ButtonKind.Danger, 0, $"{what} {T("Hold Ctrl and click.", "Segure Ctrl e clique.")}") && ctrl;
     }
 
-    /// <summary>Números em colunas que se ajustam à largura.</summary>
-    public static void Numbers(params (string Label, string Value)[] items)
+    /// <summary>Data curta no idioma escolhido. Meia-noite = só o dia é conhecido.</summary>
+    public static string Date(DateTime d)
     {
-        var cols = Math.Clamp((int)(Avail / (175 * S)), 1, items.Length);
-        var w = Avail / cols;
-        var start = ImGui.GetCursorScreenPos();
-        var dl = ImGui.GetWindowDrawList();
-        var vh = Widgets.FontTextSize(Plugin.Fonts.Display, "0").Y;
-        var h = vh + ImGui.GetTextLineHeight() + 10 * S;
-        for (var i = 0; i < items.Length; i++)
-        {
-            var p = start + new Vector2(i % cols * w, i / cols * h);
-            using (Plugin.Fonts.Display.Push()) dl.AddText(p, Theme.Text.U32(), Widgets.Ellipsize(items[i].Value, w - 8 * S));
-            dl.AddText(p + new Vector2(0, vh), Theme.TextMute.U32(), Widgets.Ellipsize(items[i].Label, w - 8 * S));
-        }
-        ImGui.Dummy(new Vector2(Avail, (items.Length + cols - 1) / cols * h));
+        var day = d.ToString(T("MMM d, yyyy", "d MMM yyyy"), System.Globalization.CultureInfo.GetCultureInfo(Loc.Pt ? "pt-BR" : "en-US"));
+        return d.TimeOfDay == TimeSpan.Zero ? day : $"{day}, {d:HH:mm}";
     }
 
     public static string Num(double? v) => v is { } x ? x.ToString("0.#") : "-";

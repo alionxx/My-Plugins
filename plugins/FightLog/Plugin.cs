@@ -84,7 +84,7 @@ public sealed class Plugin : IDalamudPlugin
         Theme.Configure(Cfg.AccentColor, Cfg.BackgroundColor, Cfg.WindowOpacity, Cfg.UiScale);
         Fonts.EnsureScale(Cfg.UiScale);
         Theme.Push();
-        var font = Fonts.Section.Push();
+        var font = Fonts.Body.Push();
         Theme.PushTitleBar();
         return font;
     }

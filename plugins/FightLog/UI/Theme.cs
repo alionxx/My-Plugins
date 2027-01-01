@@ -57,7 +57,7 @@ internal static class Theme
         new(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, alpha);
 
     public static uint ToRgb(Vector4 c) =>
-        ((uint)Math.Clamp(c.X * 255f, 0, 255) << 16) | ((uint)Math.Clamp(c.Y * 255f, 0, 255) << 8) | (uint)Math.Clamp(c.Z * 255f, 0, 255);
+        ((uint)Math.Clamp(c.X * 255f + 0.5f, 0, 255) << 16) | ((uint)Math.Clamp(c.Y * 255f + 0.5f, 0, 255) << 8) | (uint)Math.Clamp(c.Z * 255f + 0.5f, 0, 255);
 
     public static Vector4 Alpha(this Vector4 c, float a) => new(c.X, c.Y, c.Z, a);
 
@@ -165,7 +165,7 @@ internal static class Theme
     public static void PushTitleBar()
     {
         var font = ImGui.GetFontSize();
-        var height = MathF.Round(34 * Scale);
+        var height = MathF.Round(26 * Scale);
         Var(ImGuiStyleVar.FramePadding, new Vector2(0, MathF.Max(0, (height - font) / 2)));
         Var(ImGuiStyleVar.ItemInnerSpacing, Vector2.Zero);
     }
