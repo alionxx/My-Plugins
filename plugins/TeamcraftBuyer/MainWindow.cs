@@ -101,6 +101,7 @@ public class MainWindow : Window
         Plugin.Fonts.EnsureScale(cfg.UiScale);
         Theme.Push();
         bodyFont = Plugin.Fonts.Body.Push();
+        Theme.PushTitleBar();
     }
 
     public override void PostDraw()
@@ -268,6 +269,7 @@ public class MainWindow : Window
 
     public override void Draw()
     {
+        using var content = Theme.Content();
         EnsureMeta();
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
         var avail = ImGui.GetContentRegionAvail();

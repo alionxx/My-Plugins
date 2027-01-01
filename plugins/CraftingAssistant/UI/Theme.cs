@@ -99,8 +99,18 @@ internal static class Theme
         UiScale = Math.Clamp(uiScale, 0.7f, 1.6f);
     }
 
+    // espaçamento do próprio Dalamud, lido antes de trocar o estilo: os botões do título ficam alinhados com os das outras janelas
+    private static float ownPadding, ownSpacing;
+
+    /// <summary>
+    /// Espaço lateral dos botões do título. O ImGui também aumenta com ele a área de clique de cada botão:
+    /// passando de meia letra, o centro do X cai no botão vizinho. Por isso o limite.
+    /// </summary>
+    private static float TitleSide(float own) => Math.Clamp(own * UiScale, 3 * Scale, ImGui.GetFontSize() * 0.4f);
+
     public static void Push()
     {
+        (ownPadding, ownSpacing) = (ImGui.GetStyle().FramePadding.X, ImGui.GetStyle().ItemInnerSpacing.X);
         var s = Scale;
 
         Col(ImGuiCol.WindowBg, Bg.Alpha(opacity));
@@ -158,16 +168,15 @@ internal static class Theme
     }
 
     /// <summary>
-    /// Medidas da barra do título, com a fonte dela já aplicada. O ImGui aumenta a área de clique dos botões com o FramePadding.X
-    /// (e o centro do X caía no botão vizinho): com zero, cada botão responde só no próprio espaço.
+    /// Medidas da barra do título, com a fonte dela já aplicada. Os botões usam o espaçamento do Dalamud (TitleSide).
     /// A altura é inteira para não sobrar uma fresta entre a barra e o conteúdo.
     /// </summary>
     public static void PushTitleBar()
     {
         var font = ImGui.GetFontSize();
         var height = MathF.Round(34 * Scale);
-        Var(ImGuiStyleVar.FramePadding, new Vector2(0, MathF.Max(0, (height - font) / 2)));
-        Var(ImGuiStyleVar.ItemInnerSpacing, Vector2.Zero);
+        Var(ImGuiStyleVar.FramePadding, new Vector2(TitleSide(ownPadding), MathF.Max(0, (height - font) / 2)));
+        Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(TitleSide(ownSpacing), 0));
     }
 
     /// <summary>Medidas do conteúdo da janela (3 variáveis; desfazer com PopStyleVar(3)).</summary>

@@ -123,6 +123,7 @@ public sealed class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
+        using var content = Theme.Content();
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * S);
 
         var avail = ImGui.GetContentRegionAvail();
