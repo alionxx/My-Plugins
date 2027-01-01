@@ -12,6 +12,8 @@ internal sealed class HistoryPage(Session session, Action openRecord)
     FightStore Store => session.Store;
     Fight? open;
     string search = "", error = "";
+    (int Version, string Search) listed = (-1, "");
+    List<Fight> shown = new();
     bool rules;
 
     public void Draw()
@@ -43,7 +45,7 @@ internal sealed class HistoryPage(Session session, Action openRecord)
         if (error != "") Kit.Wrap(error, Theme.Danger);
 
         var q = search.Trim();
-        var shown = Store.Fights.Where(f => q == "" || f.Opponent.Contains(q, StringComparison.OrdinalIgnoreCase) || f.Rules.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.Date).ToList();
+        if (listed != (Store.Version, q)) (listed, shown) = ((Store.Version, q), Store.Fights.Where(f => q == "" || f.Opponent.Contains(q, StringComparison.OrdinalIgnoreCase) || f.Rules.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.Date).ToList());
         if (shown.Count == 0)
         {
             Widgets.EmptyState(FontAwesomeIcon.BookOpen, q == "" ? T("No fights yet", "Nenhuma luta ainda") : T("Nothing found", "Nada encontrado"), q == "" ? T("Fights you record show up here.", "As lutas gravadas aparecem aqui.") : "", height: 220 * S);
@@ -70,7 +72,7 @@ internal sealed class HistoryPage(Session session, Action openRecord)
         if (!ImGui.IsItemVisible()) return;
         var hovered = ImGui.IsItemHovered();
         if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-        var r = Engine.Compute(f); var s = Stats.Of(f);
+        var (r, s) = Store.Summary(f);
         var (label, color) = Kit.Label(r);
         var dl = ImGui.GetWindowDrawList();
         var line = ImGui.GetTextLineHeight();
@@ -113,7 +115,7 @@ internal sealed class HistoryPage(Session session, Action openRecord)
         var (label, color) = Kit.Label(r);
         Kit.Page("##fight", $"{f.Me} x {f.Opponent}", $"{f.Rules.Name}, {Kit.Date(f.Date)}", () =>
         {
-            if (Widgets.Button("back", FontAwesomeIcon.ArrowLeft, T("Back", "Voltar"))) { FightStore.Trim(f); open = null; return; }
+            if (Widgets.Button("back", FontAwesomeIcon.ArrowLeft, T("Back", "Voltar"))) { FightStore.Trim(f); Store.Changed(); open = null; return; }
             var go = T("Continue recording", "Continuar gravando");
             Kit.SameLineIf(Widgets.ButtonWidth(FontAwesomeIcon.Circle, go));
             var busy = Store.Recorder != null;

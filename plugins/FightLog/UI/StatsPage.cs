@@ -11,29 +11,45 @@ internal sealed class StatsPage(Session session, Action<Fight> openFight)
     readonly StatsFilter filter = new();
     readonly HashSet<string> expanded = new();
 
+    // tudo o que depende das lutas e dos filtros, refeito só quando um deles muda
+    (int Version, string? Me, string? Opponent, string? Venue) built = (-1, null, null, null);
+    List<Fight> all = new(), shown = new();
+    List<(string Name, int Fights)> characters = new(), opponents = new(), places = new();
+    List<(string Name, List<Fight> Fights, Stats Stats)> venues = new();
+
+    void Refresh()
+    {
+        var key = (session.Store.Version, filter.Me, filter.Opponent, filter.Venue);
+        if (built == key) return;
+        built = key;
+        all = session.Store.Fights.Where(f => session.Store.Summary(f).Result.TurnsPlayed > 0).ToList();
+        (characters, opponents, places) = (filter.Characters(all), filter.Opponents(all), filter.Venues(all));
+        shown = filter.Apply(all);
+        // a venue com mais lutas primeiro
+        venues = shown.GroupBy(f => f.Rules.Name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Select(g => (g.Key, g.OrderBy(f => f.Date).ToList(), Stats.Of(g))).ToList();
+    }
+
     public void Draw() => Kit.Page("##stats", T("Stats", "Estatísticas"), "", () =>
     {
-        var all = session.Store.Fights.Where(f => Engine.Compute(f).TurnsPlayed > 0).ToList();
+        Refresh();
         if (all.Count == 0)
         {
             Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No numbers yet", "Sem números ainda"), T("Save a fight to see them.", "Guarde uma luta para ver."), height: 220 * S);
             return;
         }
-        Kit.Panel("##filter", () => Blocks(all));
-        var shown = filter.Apply(all);
+        Kit.Panel("##filter", Blocks);
+        Refresh();   // um filtro pode ter mudado agora
         if (shown.Count == 0)
         {
             Widgets.EmptyState(FontAwesomeIcon.ChartBar, T("No fights with these filters", "Nenhuma luta com esses filtros"), T("Change one of the blocks or clear the filters.", "Mude um dos blocos ou limpe os filtros."), height: 220 * S);
             return;
         }
-        // a venue com mais lutas primeiro
-        foreach (var g in shown.GroupBy(f => f.Rules.Name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
-            Kit.Panel("##venue" + g.Key, () => Venue(g.Key, g.OrderBy(f => f.Date).ToList()));
+        foreach (var (name, fights, stats) in venues) Kit.Panel("##venue" + name, () => Venue(name, fights, stats));
     });
 
-    void Venue(string name, List<Fight> fights)
+    void Venue(string name, List<Fight> fights, Stats s)
     {
-        var s = Stats.Of(fights);
         Widgets.FontText(Plugin.Fonts.Title, name == "" ? T("(no name)", "(sem nome)") : name, Theme.Text);
         Kit.Gap(2);
         var start = ImGui.GetCursorScreenPos();
@@ -89,7 +105,7 @@ internal sealed class StatsPage(Session session, Action<Fight> openFight)
         for (var i = 0; i < last.Count; i++)
         {
             var f = last[i];
-            var r = Engine.Compute(f);
+            var r = session.Store.Summary(f).Result;
             var p = new Vector2(start.X + i * (chip + 4 * S), top);
             ImGui.SetCursorScreenPos(p);
             if (ImGui.InvisibleButton($"##chip{f.Id}", new Vector2(chip))) openFight(f);
@@ -138,19 +154,19 @@ internal sealed class StatsPage(Session session, Action<Fight> openFight)
     }
 
     /// <summary>Três blocos lado a lado (empilhados em janela estreita). Bloco vazio não filtra.</summary>
-    void Blocks(List<Fight> all)
+    void Blocks()
     {
         var gap = 12 * Theme.Scale;
         var wide = Kit.Avail >= 560 * Theme.Scale;
         var w = wide ? (Kit.Avail - 2 * gap) / 3 : Kit.Avail;
         var start = ImGui.GetCursorScreenPos(); // posição direta: SameLine desceria os títulos
-        Pick("me", T("Who fought", "Quem lutou"), T("Anyone", "Qualquer um"), filter.Characters(all), ref filter.Me, w);
+        Pick("me", T("Who fought", "Quem lutou"), T("Anyone", "Qualquer um"), characters, ref filter.Me, w);
         if (wide) ImGui.SetCursorScreenPos(start + new Vector2(w + gap, 0));
-        Pick("opp", T("Against whom", "Contra quem lutou"), T("Anyone", "Qualquer um"), filter.Opponents(all), ref filter.Opponent, w);
+        Pick("opp", T("Against whom", "Contra quem lutou"), T("Anyone", "Qualquer um"), opponents, ref filter.Opponent, w);
         if (wide) ImGui.SetCursorScreenPos(start + new Vector2(2 * (w + gap), 0));
-        Pick("venue", T("Where", "Onde lutou"), T("Anywhere", "Qualquer lugar"), filter.Venues(all), ref filter.Venue, w);
+        Pick("venue", T("Where", "Onde lutou"), T("Anywhere", "Qualquer lugar"), places, ref filter.Venue, w);
 
-        var n = filter.Apply(all).Count;
+        var n = shown.Count;
         ImGui.AlignTextToFramePadding();
         Widgets.Dim(filter.Any ? T($"{n} of {all.Count} fights", $"{n} de {all.Count} lutas") : T($"All {all.Count} fights. Empty blocks are ignored.", $"Todas as {all.Count} lutas. Blocos vazios são ignorados."));
         if (!filter.Any) return;

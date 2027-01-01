@@ -199,11 +199,11 @@ public class CrafterView
                 if (q.Length < 2) Widgets.Muted(T("Type at least 2 letters.", "Digite pelo menos 2 letras."));
                 else
                 {
-                    var results = data.Searchable.Where(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
-                        .OrderBy(e => !e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)).ThenBy(e => e.Name.Length).Take(20).ToList();
-                    if (results.Count == 0) Widgets.Muted(T("Nothing found.", "Nada encontrado."));
+                    if (q != foundFor) (foundFor, found) = (q, data.Searchable.Where(e => e.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(e => !e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase)).ThenBy(e => e.Name.Length).Take(20).ToList());
+                    if (found.Count == 0) Widgets.Muted(T("Nothing found.", "Nada encontrado."));
                     var dl = ImGui.GetWindowDrawList(); var line = ImGui.GetTextLineHeight();
-                    foreach (var r in results)
+                    foreach (var r in found)
                     {
                         var p = ImGui.GetCursorScreenPos(); var w = Avail; var h = 48 * S;
                         if (ImGui.InvisibleButton($"##add{r.ItemId}{r.Kind}", new Vector2(w, h))) { AddEntry(r.ItemId, r.Kind, 1); ImGui.CloseCurrentPopup(); }
@@ -219,6 +219,8 @@ public class CrafterView
         }
         ImGui.PopStyleVar();
     }
+
+    string foundFor = ""; List<SearchEntry> found = new();   // resultado da busca, refeito só quando o texto muda
 
     // ---------- quick synth ----------
     bool? artisanQs; DateTime artisanQsAt;
@@ -287,12 +289,12 @@ public class CrafterView
     }
 
     // Quanto de cada item prontos dá para ter no inventário: até o que a lista pede, limitado ao que existe.
-    List<(uint Id, long Target, long ToPull)> PullCandidates()
+    List<(uint Id, long Target, long ToPull)> PullCandidates(bool live = false)
     {
         var list = new List<(uint, long, long)>();
         foreach (var (id, req) in Deliverables())
         {
-            var inv = StockTracker.InInventory(id);
+            var inv = live ? StockTracker.InInventory(id) : StockTracker.Shown(id);
             var ret = stock.InRetainers(id);
             var target = Math.Min(req, inv + ret);
             if (target > inv) list.Add((id, target, target - inv));
@@ -317,7 +319,7 @@ public class CrafterView
             Gap(2);
             if (Widgets.Button("pull", null, T("Pull finished items", "Puxar itens prontos"), ButtonKind.Secondary, 0, null, runner.Running))
             {
-                runner.StartPull(cands.ToDictionary(c => c.Id, c => c.Target));
+                runner.StartPull(PullCandidates(true).ToDictionary(c => c.Id, c => c.Target));
                 page = Page.Run;
             }
         });
@@ -488,7 +490,7 @@ public class CrafterView
         if (p == null) { Wrap(T("Calculate the steps to see the materials.", "Calcule as etapas para ver os materiais."), Theme.TextMute); return; }
         var all = p.TotalMaterials.Select(kv =>
         {
-            var inv = StockTracker.InInventory(kv.Key); var ret = stock.InRetainers(kv.Key);
+            var inv = StockTracker.Shown(kv.Key); var ret = stock.InRetainers(kv.Key);
             return (Id: kv.Key, Need: kv.Value, Inv: (long)inv, Ret: (long)ret, Miss: Math.Max(0, kv.Value - inv - ret));
         }).OrderByDescending(m => m.Miss > 0).ThenBy(m => GameData.IsCrystal(m.Id) ? 0 : 1).ThenBy(m => data.Name(m.Id)).ToList();
         var short_ = all.Count(m => m.Miss > 0);

@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk">
   <PropertyGroup>
     <!-- Aumente a cada publicação: é assim que o jogo percebe que há atualização. -->
-    <Version>0.4.0</Version>
+    <Version>0.4.1</Version>
     <Name>Fight Log</Name>
     <Punchline>Grava os rolls das suas lutas e calcula tudo sozinho.</Punchline>
     <Description>Escolha o oponente e as regras da venue, clique em gravar e role. O plugin lê os /random e /dice dos dois, coloca cada roll no turno certo e calcula dano, HP, counters e especiais até você encerrar a luta. Tudo pode ser corrigido à mão, durante ou depois. Guarda o histórico e mostra estatísticas por venue. O narrador acompanha dois lutadores quaisquer e escreve os shouts do placar para você colar. Comando: /fightlog.</Description>

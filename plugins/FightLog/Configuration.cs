@@ -31,5 +31,20 @@ public class Configuration : IPluginConfiguration
     public string SidebarMode { get; set; } = "auto"; // auto | full | compact
     public string Language { get; set; } = "en";      // en | pt-BR
 
-    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+    bool dirty;
+    DateTime changedAt;
+
+    public void Save()
+    {
+        dirty = false;
+        Plugin.PluginInterface.SavePluginConfig(this);
+    }
+
+    /// <summary>Para campos digitados: salva um segundo depois da última mudança, não a cada tecla.</summary>
+    public void Changed() { dirty = true; changedAt = DateTime.UtcNow; }
+
+    public void AutoSave()
+    {
+        if (dirty && DateTime.UtcNow - changedAt > TimeSpan.FromSeconds(1)) Save();
+    }
 }
