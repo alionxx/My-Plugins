@@ -32,8 +32,8 @@ public sealed class MainWindow : Window
 
     static float S => Theme.Scale;
 
-    /// <summary>O recuo do título vem de espaços: a barra não tem margem lateral (veja Theme.PushTitleBar).</summary>
-    internal static string Title(string text) => "   " + text;
+    /// <summary>Os espaços completam o recuo do título: a margem da barra é só a dos botões (veja Theme.PushTitleBar).</summary>
+    internal static string Title(string text) => "  " + text;
 
     public MainWindow(FlowEngine flow, FlowView flowView, GilView gilView, PlannerModule planner, AutoBuyer buyer, BuyerView buyerView, Runner runner, CrafterView crafterView)
         : base(Title("Crafting Assistant") + "###CraftingAssistant", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)

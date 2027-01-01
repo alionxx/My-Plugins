@@ -89,8 +89,18 @@ internal static class Theme
         UiScale = Math.Clamp(uiScale, 0.7f, 1.6f);
     }
 
+    // espaçamento do próprio Dalamud, lido antes de trocar o estilo: os botões do título ficam alinhados com os das outras janelas
+    private static float ownPadding, ownSpacing;
+
+    /// <summary>
+    /// Espaço lateral dos botões do título. O ImGui também aumenta com ele a área de clique de cada botão:
+    /// passando de meia letra, o centro do X cai no botão vizinho. Por isso o limite.
+    /// </summary>
+    private static float TitleSide(float own) => Math.Clamp(own * UiScale, 3 * Scale, ImGui.GetFontSize() * 0.4f);
+
     public static void Push()
     {
+        (ownPadding, ownSpacing) = (ImGui.GetStyle().FramePadding.X, ImGui.GetStyle().ItemInnerSpacing.X);
         var s = Scale;
 
         Col(ImGuiCol.WindowBg, Bg.Alpha(opacity));
@@ -146,6 +156,26 @@ internal static class Theme
         Var(ImGuiStyleVar.ItemSpacing, new Vector2(8, 8) * s);
         Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(6, 6) * s);
         Var(ImGuiStyleVar.CellPadding, new Vector2(8, 5) * s);
+    }
+
+    /// <summary>Barra do título: chamar no PreDraw, com a fonte já aplicada. O conteúdo da janela usa Content().</summary>
+    public static void PushTitleBar()
+    {
+        Var(ImGuiStyleVar.FramePadding, new Vector2(TitleSide(ownPadding), 6 * Scale));
+        Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(TitleSide(ownSpacing), 6 * Scale));
+    }
+
+    /// <summary>Medidas do conteúdo da janela, até descartar: primeira linha do Draw.</summary>
+    public static IDisposable Content()
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 6) * Scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(6, 6) * Scale);
+        return new ContentStyle();
+    }
+
+    private sealed class ContentStyle : IDisposable
+    {
+        public void Dispose() => ImGui.PopStyleVar(2);
     }
 
     public static void Pop()
